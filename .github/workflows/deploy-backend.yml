@@ -1,0 +1,172 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+    inputs:
+      skip-staging:
+        description: 'Skip staging deployment'
+        type: boolean
+        default: false
+      skip-e2e:
+        description: 'Skip E2E tests'
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+env:
+  RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    if: ${{ !inputs.skip-staging }}
+    outputs:
+      deploy_id: ${{ steps.deploy.outputs.deploy_id }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trigger Render Deploy
+        id: deploy
+        run: |
+          RESPONSE=$(curl -s -X POST \
+            -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H "Content-Type: application/json" \
+            "https://api.render.com/v1/services/${{ secrets.RENDER_STAGING_SERVICE_ID }}/deploys")
+
+          DEPLOY_ID=$(echo "$RESPONSE" | jq -r '.id')
+          echo "deploy_id=$DEPLOY_ID" >> $GITHUB_OUTPUT
+          echo "Triggered deploy: $DEPLOY_ID"
+
+      - name: Wait for Deploy
+        run: |
+          echo "Waiting for staging deployment..."
+          for i in {1..60}; do
+            STATUS=$(curl -s \
+              -H "Authorization: Bearer $RENDER_API_KEY" \
+              "https://api.render.com/v1/services/${{ secrets.RENDER_STAGING_SERVICE_ID }}/deploys/${{ steps.deploy.outputs.deploy_id }}" \
+              | jq -r '.status')
+
+            echo "Deploy status: $STATUS"
+
+            if [ "$STATUS" = "live" ]; then
+              echo "Deployment successful!"
+              exit 0
+            elif [ "$STATUS" = "build_failed" ] || [ "$STATUS" = "update_failed" ]; then
+              echo "Deployment failed!"
+              exit 1
+            fi
+
+            sleep 10
+          done
+          echo "Deployment timed out"
+          exit 1
+
+      - name: Smoke Test
+        run: |
+          echo "Running smoke tests..."
+          ./scripts/smoke_test.sh "${{ secrets.STAGING_URL }}"
+
+      - name: Discord Notification (Staging)
+        if: always()
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          status: ${{ job.status }}
+          title: "Staging Deploy"
+          description: "Backend deployed to staging"
+
+  e2e-tests:
+    name: E2E Tests
+    needs: deploy-staging
+    if: ${{ !inputs.skip-e2e }}
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+
+      - name: Boot iOS Simulator
+        run: |
+          DEVICE_ID=$(xcrun simctl list devices available | grep "iPhone 15" | head -1 | grep -oE '[A-F0-9-]{36}')
+          xcrun simctl boot "$DEVICE_ID" || true
+          echo "DEVICE_ID=$DEVICE_ID" >> $GITHUB_ENV
+
+      - name: Create test .env
+        working-directory: flutter
+        run: |
+          cat > .env << EOF
+          API_BASE_URL=${{ secrets.STAGING_URL }}
+          SUPABASE_URL=${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+          EOF
+
+      - name: Run E2E Tests
+        working-directory: flutter
+        run: |
+          flutter pub get
+          flutter test integration_test/ -d $DEVICE_ID
+
+  deploy-production:
+    name: Deploy to Production
+    needs: [deploy-staging, e2e-tests]
+    if: always() && needs.deploy-staging.result == 'success' && (needs.e2e-tests.result == 'success' || needs.e2e-tests.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trigger Render Deploy
+        id: deploy
+        run: |
+          RESPONSE=$(curl -s -X POST \
+            -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H "Content-Type: application/json" \
+            "https://api.render.com/v1/services/${{ secrets.RENDER_PRODUCTION_SERVICE_ID }}/deploys")
+
+          DEPLOY_ID=$(echo "$RESPONSE" | jq -r '.id')
+          echo "deploy_id=$DEPLOY_ID" >> $GITHUB_OUTPUT
+
+      - name: Wait for Deploy
+        run: |
+          echo "Waiting for production deployment..."
+          for i in {1..60}; do
+            STATUS=$(curl -s \
+              -H "Authorization: Bearer $RENDER_API_KEY" \
+              "https://api.render.com/v1/services/${{ secrets.RENDER_PRODUCTION_SERVICE_ID }}/deploys/${{ steps.deploy.outputs.deploy_id }}" \
+              | jq -r '.status')
+
+            if [ "$STATUS" = "live" ]; then
+              echo "Production deployment successful!"
+              exit 0
+            elif [ "$STATUS" = "build_failed" ] || [ "$STATUS" = "update_failed" ]; then
+              exit 1
+            fi
+
+            sleep 10
+          done
+          exit 1
+
+      - name: Discord Notification (Production)
+        if: always()
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          status: ${{ job.status }}
+          title: "Production Deploy"
+          description: "Backend deployed to production - ${{ github.sha }}"

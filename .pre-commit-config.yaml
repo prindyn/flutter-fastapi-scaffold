@@ -1,0 +1,48 @@
+repos:
+  # Python linting and formatting
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.5.5
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  # Backend tests (fast subset)
+  - repo: local
+    hooks:
+      - id: backend-pytest
+        name: Backend pytest (fast)
+        entry: ./scripts/pre_commit_checks.sh backend_pytest
+        language: script
+        files: ^backend/
+        pass_filenames: false
+
+  # Flutter analysis
+  - repo: local
+    hooks:
+      - id: flutter-analyze
+        name: Flutter analyze
+        entry: ./scripts/pre_commit_checks.sh flutter_analyze
+        language: script
+        files: ^flutter/
+        pass_filenames: false
+
+  # Flutter tests (fast subset)
+  - repo: local
+    hooks:
+      - id: flutter-test
+        name: Flutter test (fast)
+        entry: ./scripts/pre_commit_checks.sh flutter_test
+        language: script
+        files: ^flutter/(lib|test|pubspec\.yaml|pubspec\.lock)
+        pass_filenames: false
+
+  # Xcode signing guard
+  - repo: local
+    hooks:
+      - id: pbxproj-signing
+        name: Xcode signing guard
+        entry: ./scripts/pre_commit_checks.sh pbxproj_signing
+        language: script
+        files: \.pbxproj$
+        pass_filenames: false

@@ -1,0 +1,148 @@
+name: {{PROJECT_NAME}}
+description: {{DISPLAY_NAME}} - A Flutter application
+
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # ==========================================================================
+  # STATE MANAGEMENT
+  # ==========================================================================
+  provider: ^6.1.2
+
+  # ==========================================================================
+  # HTTP & API
+  # ==========================================================================
+  http: ^1.2.2
+  dio: ^5.7.0
+
+  # ==========================================================================
+  # ENVIRONMENT & CONFIG
+  # ==========================================================================
+  flutter_dotenv: ^5.2.1
+
+  # ==========================================================================
+  # LOCAL STORAGE
+  # ==========================================================================
+  shared_preferences: ^2.3.2
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+
+  # ==========================================================================
+  # UI COMPONENTS
+  # ==========================================================================
+  cupertino_icons: ^1.0.8
+
+  # ==========================================================================
+  # AUTHENTICATION - SUPABASE (default)
+  # Comment out if using different auth provider
+  # ==========================================================================
+  supabase_flutter: ^2.7.0
+  google_sign_in: ^6.2.1
+  sign_in_with_apple: ^6.1.2
+
+  # ==========================================================================
+  # AUTHENTICATION - FIREBASE
+  # Uncomment if using Firebase auth
+  # ==========================================================================
+  # firebase_core: ^3.6.0
+  # firebase_auth: ^5.3.1
+  # cloud_firestore: ^5.4.4
+  # firebase_messaging: ^15.1.3
+  # firebase_analytics: ^11.3.3
+
+  # ==========================================================================
+  # AUTHENTICATION - AUTH0
+  # Uncomment if using Auth0
+  # ==========================================================================
+  # auth0_flutter: ^1.7.2
+
+  # ==========================================================================
+  # AUTHENTICATION - CLERK
+  # Uncomment when Clerk Flutter SDK is available
+  # ==========================================================================
+  # clerk_flutter: ^x.x.x
+
+  # ==========================================================================
+  # AUTHENTICATION - AWS COGNITO
+  # Uncomment if using Cognito
+  # ==========================================================================
+  # amplify_flutter: ^2.5.0
+  # amplify_auth_cognito: ^2.5.0
+
+  # ==========================================================================
+  # OBSERVABILITY
+  # ==========================================================================
+  sentry_flutter: ^8.9.0
+
+  # ==========================================================================
+  # UTILITIES
+  # ==========================================================================
+  intl: ^0.19.0
+  url_launcher: ^6.3.1
+  package_info_plus: ^8.0.2
+
+  # ==========================================================================
+  # PUSH NOTIFICATIONS (optional)
+  # Uncomment if using push notifications
+  # ==========================================================================
+  # firebase_messaging: ^15.1.3
+  # flutter_local_notifications: ^17.2.3
+  # onesignal_flutter: ^5.2.5
+
+  # ==========================================================================
+  # ANALYTICS (optional)
+  # Uncomment based on your analytics provider
+  # ==========================================================================
+  # mixpanel_flutter: ^2.3.3
+  # amplitude_flutter: ^3.16.3
+  # posthog_flutter: ^4.5.1
+  # firebase_analytics: ^11.3.3
+
+  # ==========================================================================
+  # IN-APP PURCHASES (optional)
+  # ==========================================================================
+  # purchases_flutter: ^8.2.0  # RevenueCat
+
+  # ==========================================================================
+  # LIVE ACTIVITIES - iOS 16+ (optional)
+  # ==========================================================================
+  # live_activities: ^2.0.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  build_runner: ^2.4.12
+  hive_generator: ^2.0.1
+
+  # ==========================================================================
+  # CODE GENERATION (optional)
+  # Uncomment based on your needs
+  # ==========================================================================
+  # freezed: ^2.5.7
+  # freezed_annotation: ^2.4.4
+  # json_serializable: ^6.8.0
+  # json_annotation: ^4.9.0
+  # auto_route: ^9.2.2
+  # auto_route_generator: ^9.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - .env
+    # - assets/images/
+    # - assets/icons/
+
+  # fonts:
+  #   - family: CustomFont
+  #     fonts:
+  #       - asset: assets/fonts/CustomFont-Regular.ttf

@@ -1,0 +1,215 @@
+name: Deploy Flutter Web
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'flutter/**'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        type: choice
+        options:
+          - staging
+          - production
+        default: 'production'
+
+concurrency:
+  group: deploy-web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.24.0'
+
+jobs:
+  build:
+    name: Build Flutter Web
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: 'stable'
+          cache: true
+
+      - name: Create .env file
+        working-directory: flutter
+        run: |
+          cat > .env << EOF
+          API_BASE_URL=${{ secrets.PRODUCTION_URL }}
+          SUPABASE_URL=${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+          AUTH_ENABLED=true
+          ENV=production
+          EOF
+
+      - name: Install dependencies
+        working-directory: flutter
+        run: flutter pub get
+
+      - name: Build web
+        working-directory: flutter
+        run: |
+          flutter build web --release \
+            --dart-define=SENTRY_DSN=${{ secrets.FLUTTER_SENTRY_DSN }} \
+            --dart-define=ENV=production \
+            --base-href "/"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          path: flutter/build/web
+          retention-days: 1
+
+  # Firebase Hosting deployment
+  deploy-firebase:
+    name: Deploy to Firebase
+    needs: build
+    runs-on: ubuntu-latest
+    if: ${{ vars.WEB_HOSTING == 'firebase' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-build
+          path: flutter/build/web
+
+      - name: Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ secrets.FIREBASE_PROJECT_ID }}
+          channelId: live
+          entryPoint: ./flutter
+
+  # Vercel deployment
+  deploy-vercel:
+    name: Deploy to Vercel
+    needs: build
+    runs-on: ubuntu-latest
+    if: ${{ vars.WEB_HOSTING == 'vercel' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-build
+          path: flutter/build/web
+
+      - name: Install Vercel CLI
+        run: npm install -g vercel
+
+      - name: Deploy to Vercel
+        working-directory: flutter/build/web
+        run: |
+          vercel --prod --token=${{ secrets.VERCEL_TOKEN }} \
+            --scope=${{ secrets.VERCEL_TEAM_ID }}
+
+  # Netlify deployment
+  deploy-netlify:
+    name: Deploy to Netlify
+    needs: build
+    runs-on: ubuntu-latest
+    if: ${{ vars.WEB_HOSTING == 'netlify' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-build
+          path: flutter/build/web
+
+      - name: Deploy to Netlify
+        uses: nwtgck/actions-netlify@v3
+        with:
+          publish-dir: './flutter/build/web'
+          production-deploy: true
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+
+  # Cloudflare Pages deployment
+  deploy-cloudflare:
+    name: Deploy to Cloudflare Pages
+    needs: build
+    runs-on: ubuntu-latest
+    if: ${{ vars.WEB_HOSTING == 'cloudflare' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-build
+          path: flutter/build/web
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/pages-action@v1
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          projectName: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+          directory: flutter/build/web
+
+  # AWS S3 + CloudFront deployment
+  deploy-s3:
+    name: Deploy to AWS S3
+    needs: build
+    runs-on: ubuntu-latest
+    if: ${{ vars.WEB_HOSTING == 's3' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-build
+          path: flutter/build/web
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Deploy to S3
+        run: |
+          aws s3 sync flutter/build/web s3://${{ secrets.AWS_S3_BUCKET }} --delete
+
+      - name: Invalidate CloudFront
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ secrets.AWS_CLOUDFRONT_DISTRIBUTION_ID }} \
+            --paths "/*"
+
+  notify:
+    name: Notify
+    needs: [deploy-firebase, deploy-vercel, deploy-netlify, deploy-cloudflare, deploy-s3]
+    if: always() && (needs.deploy-firebase.result == 'failure' || needs.deploy-vercel.result == 'failure' || needs.deploy-netlify.result == 'failure' || needs.deploy-cloudflare.result == 'failure' || needs.deploy-s3.result == 'failure')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Discord Notification
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          status: failure
+          title: "Web Deploy Failed"

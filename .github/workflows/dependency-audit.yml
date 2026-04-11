@@ -1,0 +1,62 @@
+name: Dependency Audit
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'backend/requirements.txt'
+      - 'flutter/pubspec.lock'
+  schedule:
+    - cron: '0 9 * * 1'  # Weekly on Monday at 9am UTC
+  workflow_dispatch:
+
+jobs:
+  flutter-audit:
+    name: Flutter Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install osv-scanner
+        run: |
+          curl -sSfL https://github.com/google/osv-scanner/releases/latest/download/osv-scanner_linux_amd64 -o osv-scanner
+          chmod +x osv-scanner
+          sudo mv osv-scanner /usr/local/bin/
+
+      - name: Scan Flutter dependencies
+        run: osv-scanner --lockfile flutter/pubspec.lock
+
+  python-audit:
+    name: Python Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pip-audit
+        run: pip install pip-audit
+
+      - name: Scan Python dependencies
+        working-directory: backend
+        run: pip-audit -r requirements.txt
+
+  notify:
+    name: Notify on Failure
+    needs: [flutter-audit, python-audit]
+    if: failure()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Discord Notification
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          status: failure
+          title: "Security Audit Failed"
+          description: "Dependency vulnerabilities detected. Check the workflow run for details."
