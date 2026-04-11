@@ -1,4 +1,4 @@
-name: Deploy Backend
+name: Deploy Backend (Render)
 
 on:
   push:
@@ -21,14 +21,12 @@ concurrency:
   group: deploy-backend
   cancel-in-progress: false
 
-env:
-  RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-
 jobs:
   deploy-staging:
     name: Deploy to Staging
     runs-on: ubuntu-latest
-    if: ${{ !inputs.skip-staging }}
+    environment: staging
+    if: ${{ vars.RENDER_STAGING_SERVICE_ID != '' && !inputs.skip-staging }}
     outputs:
       deploy_id: ${{ steps.deploy.outputs.deploy_id }}
 
@@ -39,9 +37,9 @@ jobs:
         id: deploy
         run: |
           RESPONSE=$(curl -s -X POST \
-            -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H "Authorization: Bearer ${{ secrets.RENDER_API_KEY }}" \
             -H "Content-Type: application/json" \
-            "https://api.render.com/v1/services/${{ secrets.RENDER_STAGING_SERVICE_ID }}/deploys")
+            "https://api.render.com/v1/services/${{ vars.RENDER_STAGING_SERVICE_ID }}/deploys")
 
           DEPLOY_ID=$(echo "$RESPONSE" | jq -r '.id')
           echo "deploy_id=$DEPLOY_ID" >> $GITHUB_OUTPUT
@@ -52,8 +50,8 @@ jobs:
           echo "Waiting for staging deployment..."
           for i in {1..60}; do
             STATUS=$(curl -s \
-              -H "Authorization: Bearer $RENDER_API_KEY" \
-              "https://api.render.com/v1/services/${{ secrets.RENDER_STAGING_SERVICE_ID }}/deploys/${{ steps.deploy.outputs.deploy_id }}" \
+              -H "Authorization: Bearer ${{ secrets.RENDER_API_KEY }}" \
+              "https://api.render.com/v1/services/${{ vars.RENDER_STAGING_SERVICE_ID }}/deploys/${{ steps.deploy.outputs.deploy_id }}" \
               | jq -r '.status')
 
             echo "Deploy status: $STATUS"
@@ -135,9 +133,9 @@ jobs:
         id: deploy
         run: |
           RESPONSE=$(curl -s -X POST \
-            -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H "Authorization: Bearer ${{ secrets.RENDER_API_KEY }}" \
             -H "Content-Type: application/json" \
-            "https://api.render.com/v1/services/${{ secrets.RENDER_PRODUCTION_SERVICE_ID }}/deploys")
+            "https://api.render.com/v1/services/${{ vars.RENDER_PRODUCTION_SERVICE_ID }}/deploys")
 
           DEPLOY_ID=$(echo "$RESPONSE" | jq -r '.id')
           echo "deploy_id=$DEPLOY_ID" >> $GITHUB_OUTPUT
@@ -147,8 +145,8 @@ jobs:
           echo "Waiting for production deployment..."
           for i in {1..60}; do
             STATUS=$(curl -s \
-              -H "Authorization: Bearer $RENDER_API_KEY" \
-              "https://api.render.com/v1/services/${{ secrets.RENDER_PRODUCTION_SERVICE_ID }}/deploys/${{ steps.deploy.outputs.deploy_id }}" \
+              -H "Authorization: Bearer ${{ secrets.RENDER_API_KEY }}" \
+              "https://api.render.com/v1/services/${{ vars.RENDER_PRODUCTION_SERVICE_ID }}/deploys/${{ steps.deploy.outputs.deploy_id }}" \
               | jq -r '.status')
 
             if [ "$STATUS" = "live" ]; then

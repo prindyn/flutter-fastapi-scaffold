@@ -8,6 +8,11 @@ on:
       - 'fly.toml'
       - '.github/workflows/deploy-backend-fly.yml'
   workflow_dispatch:
+    inputs:
+      skip-staging:
+        description: 'Skip staging deployment'
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-backend-fly
@@ -18,6 +23,7 @@ jobs:
     name: Deploy to Staging
     runs-on: ubuntu-latest
     environment: staging
+    if: ${{ vars.FLY_STAGING_APP != '' && !inputs.skip-staging }}
 
     steps:
       - uses: actions/checkout@v4

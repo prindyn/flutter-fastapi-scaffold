@@ -7,6 +7,11 @@ on:
       - 'backend/**'
       - '.github/workflows/deploy-backend-railway.yml'
   workflow_dispatch:
+    inputs:
+      skip-staging:
+        description: 'Skip staging deployment'
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-backend-railway
@@ -16,6 +21,7 @@ jobs:
   deploy:
     name: Deploy to Railway
     runs-on: ubuntu-latest
+    if: ${{ vars.RAILWAY_SERVICE_NAME != '' && !inputs.skip-staging }}
 
     steps:
       - uses: actions/checkout@v4
