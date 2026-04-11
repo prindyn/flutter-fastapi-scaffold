@@ -24,7 +24,7 @@ jobs:
     if: ${{ vars.RAILWAY_SERVICE_NAME != '' && !inputs.skip-staging }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Railway CLI
         run: npm install -g @railway/cli

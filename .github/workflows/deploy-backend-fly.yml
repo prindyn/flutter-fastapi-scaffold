@@ -26,7 +26,7 @@ jobs:
     if: ${{ vars.FLY_STAGING_APP != '' && !inputs.skip-staging }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Setup Fly CLI
         uses: superfly/flyctl-actions/setup-flyctl@master
@@ -57,7 +57,7 @@ jobs:
     environment: production
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Setup Fly CLI
         uses: superfly/flyctl-actions/setup-flyctl@master
