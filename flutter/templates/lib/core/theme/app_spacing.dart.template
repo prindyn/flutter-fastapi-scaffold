@@ -1,0 +1,107 @@
+import 'package:flutter/material.dart';
+
+/// Design system spacing and sizing tokens.
+/// Generated from scaffold.config.yaml during setup.
+abstract final class AppSpacing {
+  // Density: {{DS_DENSITY}}
+  static const double _densityMultiplier = {{DS_DENSITY_MULTIPLIER}};
+
+  // Base spacing scale (4px base)
+  static double get xs => 4 * _densityMultiplier;
+  static double get sm => 8 * _densityMultiplier;
+  static double get md => 16 * _densityMultiplier;
+  static double get lg => 24 * _densityMultiplier;
+  static double get xl => 32 * _densityMultiplier;
+  static double get xxl => 48 * _densityMultiplier;
+
+  // Semantic spacing
+  static double get pagePadding => md;
+  static double get cardPadding => md;
+  static double get listItemSpacing => sm;
+  static double get sectionSpacing => xl;
+
+  // Icon sizes
+  static const double iconSm = 16;
+  static const double iconMd = 24;
+  static const double iconLg = 32;
+  static const double iconXl = 48;
+
+  // Component heights
+  static const double buttonHeight = 48;
+  static const double inputHeight = 56;
+  static const double listTileHeight = 56;
+  static const double appBarHeight = 64;
+}
+
+/// Design system border radius tokens.
+abstract final class AppRadius {
+  // Corners: {{DS_CORNERS}}
+  static const double _base = {{DS_RADIUS_BASE}};
+
+  static double get none => 0;
+  static double get xs => _base * 0.5;
+  static double get sm => _base;
+  static double get md => _base * 2;
+  static double get lg => _base * 4;
+  static double get xl => _base * 6;
+  static double get full => 999;
+
+  // Semantic radius
+  static BorderRadius get card => BorderRadius.circular(md);
+  static BorderRadius get button => BorderRadius.circular(sm);
+  static BorderRadius get input => BorderRadius.circular(sm);
+  static BorderRadius get chip => BorderRadius.circular(sm);
+  static BorderRadius get dialog => BorderRadius.circular(lg);
+  static BorderRadius get bottomSheet => BorderRadius.vertical(
+        top: Radius.circular(lg),
+      );
+}
+
+/// Design system elevation/shadow tokens.
+abstract final class AppElevation {
+  // Elevation: {{DS_ELEVATION}}
+
+  static const List<BoxShadow> none = [];
+
+  static const List<BoxShadow> sm = [
+    BoxShadow(
+      color: Color(0x1A000000),
+      blurRadius: 3,
+      offset: Offset(0, 1),
+    ),
+  ];
+
+  static const List<BoxShadow> md = [
+    BoxShadow(
+      color: Color(0x1A000000),
+      blurRadius: 6,
+      offset: Offset(0, 2),
+    ),
+    BoxShadow(
+      color: Color(0x0D000000),
+      blurRadius: 2,
+      offset: Offset(0, 1),
+    ),
+  ];
+
+  static const List<BoxShadow> lg = [
+    BoxShadow(
+      color: Color(0x1A000000),
+      blurRadius: 15,
+      offset: Offset(0, 4),
+    ),
+    BoxShadow(
+      color: Color(0x0D000000),
+      blurRadius: 6,
+      offset: Offset(0, 2),
+    ),
+  ];
+
+  // Material elevation values
+  static const double level0 = 0;
+  static const double level1 = 1;
+  static const double level2 = 3;
+  static const double level3 = 6;
+  static const double level4 = 8;
+  static const double level5 = 12;
+}

@@ -1,0 +1,14 @@
+# Grafana Dashboard Provisioning Config
+apiVersion: 1
+
+providers:
+  - name: '{{PROJECT_NAME}}'
+    orgId: 1
+    folder: ''
+    folderUid: ''
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards

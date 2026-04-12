@@ -1,0 +1,87 @@
+name: Dependency Audit
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'backend/requirements.txt'
+      - 'flutter/pubspec.lock'
+  schedule:
+    - cron: '0 9 * * 1'  # Weekly on Monday at 9am UTC
+  workflow_dispatch:
+
+jobs:
+  flutter-audit:
+    name: Flutter Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check if pubspec.lock exists
+        id: check_lock
+        run: |
+          if [ -f "flutter/pubspec.lock" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "pubspec.lock not found - skipping audit (run setup.sh first)"
+          fi
+
+      - name: Install osv-scanner
+        if: steps.check_lock.outputs.exists == 'true'
+        run: |
+          curl -sSfL https://github.com/google/osv-scanner/releases/latest/download/osv-scanner_linux_amd64 -o osv-scanner
+          chmod +x osv-scanner
+          sudo mv osv-scanner /usr/local/bin/
+
+      - name: Scan Flutter dependencies
+        if: steps.check_lock.outputs.exists == 'true'
+        run: osv-scanner --lockfile flutter/pubspec.lock
+
+  python-audit:
+    name: Python Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check if requirements.txt exists
+        id: check_requirements
+        run: |
+          if [ -f "backend/requirements.txt" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "requirements.txt not found - skipping audit"
+          fi
+
+      - name: Setup Python
+        if: steps.check_requirements.outputs.exists == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pip-audit
+        if: steps.check_requirements.outputs.exists == 'true'
+        run: pip install pip-audit
+
+      - name: Scan Python dependencies
+        if: steps.check_requirements.outputs.exists == 'true'
+        working-directory: backend
+        run: pip-audit -r requirements.txt
+
+  notify:
+    name: Notify on Failure
+    needs: [flutter-audit, python-audit]
+    if: failure()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Discord Notification
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          status: failure
+          title: "Security Audit Failed"
+          description: "Dependency vulnerabilities detected. Check the workflow run for details."

@@ -1,0 +1,75 @@
+import 'package:shadcn_flutter/shadcn_flutter.dart';
+
+import 'app_colors.dart';
+
+/// Bridge between app design tokens and shadcn_flutter theming.
+/// Generated from scaffold.config.yaml during setup.
+///
+/// Component library: {{DS_COMPONENT_LIB}}
+abstract final class ShadcnTheme {
+  /// Light theme for ShadcnApp
+  static ThemeData get light => _buildTheme(Brightness.light);
+
+  /// Dark theme for ShadcnApp
+  static ThemeData get dark => _buildTheme(Brightness.dark);
+
+  static ThemeData _buildTheme(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+
+    return ThemeData(
+      colorScheme: _colorScheme(isDark),
+      radius: {{DS_RADIUS_BASE}}.0,
+    );
+  }
+
+  static ColorScheme _colorScheme(bool isDark) {
+    return ColorScheme(
+      brightness: isDark ? Brightness.dark : Brightness.light,
+      // Primary
+      primary: AppColors.primary,
+      primaryForeground: isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFFFBFE),
+      // Secondary
+      secondary: AppColors.secondary,
+      secondaryForeground: isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFFFBFE),
+      // Muted
+      muted: isDark ? const Color(0xFF2B2930) : const Color(0xFFF3EDF7),
+      mutedForeground: AppColors.neutral,
+      // Accent
+      accent: AppColors.tertiary,
+      accentForeground: isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFFFBFE),
+      // Destructive
+      destructive: AppColors.error,
+      destructiveForeground: const Color(0xFFFFFBFE),
+      // Background/Foreground
+      background: isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFFFBFE),
+      foreground: isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1C1B1F),
+      // Card
+      card: isDark ? const Color(0xFF2B2930) : const Color(0xFFFFFBFE),
+      cardForeground: isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1C1B1F),
+      // Popover
+      popover: isDark ? const Color(0xFF2B2930) : const Color(0xFFFFFBFE),
+      popoverForeground: isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1C1B1F),
+      // Border
+      border: isDark ? const Color(0xFF49454F) : const Color(0xFFE6E1E5),
+      // Input
+      input: isDark ? const Color(0xFF49454F) : const Color(0xFFE6E1E5),
+      // Ring (focus)
+      ring: AppColors.primary,
+      // Chart colors
+      chart1: AppColors.primary,
+      chart2: AppColors.secondary,
+      chart3: AppColors.tertiary,
+      chart4: const Color(0xFF4CAF50),
+      chart5: const Color(0xFFFFC107),
+    );
+  }
+}
+
+/// Extension for convenient theme access.
+extension ShadcnThemeX on BuildContext {
+  /// Get current shadcn color scheme
+  ColorScheme get shadcnColors => Theme.of(this).colorScheme;
+
+  /// Get current radius
+  double get shadcnRadius => Theme.of(this).radius;
+}

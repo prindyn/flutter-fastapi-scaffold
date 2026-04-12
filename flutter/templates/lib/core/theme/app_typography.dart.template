@@ -1,0 +1,137 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+/// Design system typography tokens.
+/// Generated from scaffold.config.yaml during setup.
+abstract final class AppTypography {
+  static const String _headingFamily = '{{DS_HEADING_FONT}}';
+  static const String _bodyFamily = '{{DS_BODY_FONT}}';
+  static const String _monoFamily = '{{DS_MONO_FONT}}';
+
+  /// Text theme for Material 3
+  static TextTheme get textTheme => TextTheme(
+        // Display styles (largest)
+        displayLarge: GoogleFonts.getFont(
+          _headingFamily,
+          fontSize: 57,
+          fontWeight: FontWeight.w400,
+          letterSpacing: -0.25,
+          height: 1.12,
+        ),
+        displayMedium: GoogleFonts.getFont(
+          _headingFamily,
+          fontSize: 45,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+          height: 1.16,
+        ),
+        displaySmall: GoogleFonts.getFont(
+          _headingFamily,
+          fontSize: 36,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0,
+          height: 1.22,
+        ),
+
+        // Headline styles
+        headlineLarge: GoogleFonts.getFont(
+          _headingFamily,
+          fontSize: 32,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.25,
+        ),
+        headlineMedium: GoogleFonts.getFont(
+          _headingFamily,
+          fontSize: 28,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.29,
+        ),
+        headlineSmall: GoogleFonts.getFont(
+          _headingFamily,
+          fontSize: 24,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+          height: 1.33,
+        ),
+
+        // Title styles
+        titleLarge: GoogleFonts.getFont(
+          _headingFamily,
+          fontSize: 22,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0,
+          height: 1.27,
+        ),
+        titleMedium: GoogleFonts.getFont(
+          _bodyFamily,
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.15,
+          height: 1.50,
+        ),
+        titleSmall: GoogleFonts.getFont(
+          _bodyFamily,
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.1,
+          height: 1.43,
+        ),
+
+        // Body styles
+        bodyLarge: GoogleFonts.getFont(
+          _bodyFamily,
+          fontSize: 16,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0.5,
+          height: 1.50,
+        ),
+        bodyMedium: GoogleFonts.getFont(
+          _bodyFamily,
+          fontSize: 14,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0.25,
+          height: 1.43,
+        ),
+        bodySmall: GoogleFonts.getFont(
+          _bodyFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0.4,
+          height: 1.33,
+        ),
+
+        // Label styles
+        labelLarge: GoogleFonts.getFont(
+          _bodyFamily,
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.1,
+          height: 1.43,
+        ),
+        labelMedium: GoogleFonts.getFont(
+          _bodyFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.5,
+          height: 1.33,
+        ),
+        labelSmall: GoogleFonts.getFont(
+          _bodyFamily,
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.5,
+          height: 1.45,
+        ),
+      );
+
+  /// Monospace text style for code
+  static TextStyle get mono => GoogleFonts.getFont(
+        _monoFamily,
+        fontSize: 14,
+        fontWeight: FontWeight.w400,
+        letterSpacing: 0,
+        height: 1.5,
+      );
+}

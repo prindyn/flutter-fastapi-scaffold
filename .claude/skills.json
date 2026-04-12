@@ -1,0 +1,71 @@
+{
+  "description": "Recommended skills from skills.sh for Flutter + FastAPI development",
+  "install_command": "npx skills add <repo>",
+  "browse": "https://skills.sh",
+  "recommended": [
+    {
+      "category": "Core Development",
+      "skills": [
+        { "repo": "obra/superpowers", "skill": "systematic-debugging", "installs": "41K+" },
+        { "repo": "obra/superpowers", "skill": "test-driven-development", "installs": "35K+" },
+        { "repo": "github/awesome-copilot", "skill": "git-commit", "installs": "18K+" },
+        { "repo": "github/awesome-copilot", "skill": "conventional-commit", "installs": "7.8K+" }
+      ]
+    },
+    {
+      "category": "Code Review",
+      "skills": [
+        { "repo": "obra/superpowers", "skill": "requesting-code-review", "installs": "39K+" },
+        { "repo": "obra/superpowers", "skill": "receiving-code-review", "installs": "32K+" },
+        { "repo": "wshobson/agents", "skill": "code-review-excellence", "installs": "10K+" }
+      ]
+    },
+    {
+      "category": "Backend (FastAPI)",
+      "skills": [
+        { "repo": "wshobson/agents", "skill": "fastapi-templates", "installs": "11K+" },
+        { "repo": "wshobson/agents", "skill": "api-design-principles", "installs": "15K+" },
+        { "repo": "supercent-io/skills-template", "skill": "api-documentation", "installs": "11K+" },
+        { "repo": "supercent-io/skills-template", "skill": "backend-testing", "installs": "11K+" }
+      ]
+    },
+    {
+      "category": "Mobile (Flutter)",
+      "skills": [
+        { "repo": "madteacher/mad-agents-skills", "skill": "flutter-animations", "installs": "11K+" },
+        { "repo": "expo/skills", "skill": "building-native-ui", "installs": "24K+" },
+        { "repo": "wshobson/agents", "skill": "mobile-ios-design", "installs": "9.9K+" },
+        { "repo": "wshobson/agents", "skill": "mobile-android-design", "installs": "9.3K+" }
+      ]
+    },
+    {
+      "category": "Testing",
+      "skills": [
+        { "repo": "supercent-io/skills-template", "skill": "testing-strategies", "installs": "10K+" },
+        { "repo": "currents-dev/playwright-best-practices-skill", "skill": "playwright-best-practices", "installs": "20K+" }
+      ]
+    },
+    {
+      "category": "Deployment & DevOps",
+      "skills": [
+        { "repo": "vercel-labs/agent-skills", "skill": "deploy-to-vercel", "installs": "23K+" },
+        { "repo": "sickn33/antigravity-awesome-skills", "skill": "docker-expert", "installs": "10K+" },
+        { "repo": "github/awesome-copilot", "skill": "multi-stage-dockerfile", "installs": "8.2K+" },
+        { "repo": "xixu-me/skills", "skill": "github-actions-docs", "installs": "42K+" }
+      ]
+    },
+    {
+      "category": "Git",
+      "skills": [
+        { "repo": "obra/superpowers", "skill": "using-git-worktrees", "installs": "26K+" },
+        { "repo": "github/awesome-copilot", "skill": "gh-cli", "installs": "13K+" }
+      ]
+    },
+    {
+      "category": "Security",
+      "skills": [
+        { "repo": "supercent-io/skills-template", "skill": "security-best-practices", "installs": "10K+" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+import 'package:forui/forui.dart';
+
+/// Bridge between app design tokens and forui theming.
+/// Generated from scaffold.config.yaml during setup.
+///
+/// Component library: {{DS_COMPONENT_LIB}}
+/// Theme: {{DS_FORUI_THEME}}
+///
+/// Forui uses its own theming system. Access colors via context.theme.colors.
+/// See: https://forui.dev/docs/concepts/themes
+abstract final class ForuiTheme {
+  /// Light theme for FTheme
+  static FPlatformThemeData get light => FThemes.{{DS_FORUI_THEME}}.light;
+
+  /// Dark theme for FTheme
+  static FPlatformThemeData get dark => FThemes.{{DS_FORUI_THEME}}.dark;
+}

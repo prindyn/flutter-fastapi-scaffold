@@ -1,0 +1,6 @@
+{
+  "postgres": {
+    "command": "npx",
+    "args": ["-y", "@bytebase/dbhub", "--dsn", "${POSTGRES_DSN:-postgresql://localhost:5432/mydb}"]
+  }
+}

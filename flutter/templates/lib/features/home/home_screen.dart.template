@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+import 'package:{{DART_PROJECT_NAME}}/core/theme/theme.dart';
+
+/// Home screen of the application.
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('{{DISPLAY_NAME}}'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () {
+              // TODO: Navigate to settings
+            },
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Welcome!',
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  color: colorScheme.onSurface,
+                ),
+              ),
+              SizedBox(height: AppSpacing.sm),
+              Text(
+                'Your {{DISPLAY_NAME}} app is ready.',
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              SizedBox(height: AppSpacing.xl),
+
+              // Example card
+              Card(
+                child: Padding(
+                  padding: EdgeInsets.all(AppSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.rocket_launch_outlined,
+                            color: colorScheme.primary,
+                          ),
+                          SizedBox(width: AppSpacing.sm),
+                          Text(
+                            'Getting Started',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: AppSpacing.sm),
+                      Text(
+                        'Edit lib/features/home/home_screen.dart to customize this screen.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const Spacer(),
+
+              // Example button
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: const Text('Button pressed!'),
+                        behavior: SnackBarBehavior.floating,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: AppRadius.card,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Get Started'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

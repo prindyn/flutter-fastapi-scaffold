@@ -1,0 +1,179 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'app_colors.dart';
+import 'app_spacing.dart';
+import 'app_typography.dart';
+
+/// Application theme configuration.
+/// Generated from scaffold.config.yaml during setup.
+///
+/// Style: {{DS_STYLE}}
+abstract final class AppTheme {
+  /// Light theme
+  static ThemeData get light => _buildTheme(Brightness.light);
+
+  /// Dark theme
+  static ThemeData get dark => _buildTheme(Brightness.dark);
+
+  /// Default theme mode
+  static ThemeMode get defaultMode => {{DS_DEFAULT_THEME_MODE}};
+
+  static ThemeData _buildTheme(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final colorScheme = isDark ? AppColors.darkScheme : AppColors.lightScheme;
+    final colorsExtension = isDark ? AppColorsExtension.dark : AppColorsExtension.light;
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      colorScheme: colorScheme,
+      textTheme: AppTypography.textTheme,
+
+      // Scaffold
+      scaffoldBackgroundColor: colorScheme.surface,
+
+      // AppBar
+      appBarTheme: AppBarTheme(
+        elevation: 0,
+        scrolledUnderElevation: 1,
+        centerTitle: false,
+        backgroundColor: colorScheme.surface,
+        foregroundColor: colorScheme.onSurface,
+        systemOverlayStyle: isDark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
+        titleTextStyle: AppTypography.textTheme.titleLarge?.copyWith(
+          color: colorScheme.onSurface,
+        ),
+      ),
+
+      // Cards
+      cardTheme: CardThemeData(
+        elevation: AppElevation.level1,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.card,
+        ),
+        clipBehavior: Clip.antiAlias,
+      ),
+
+      // Elevated buttons
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          minimumSize: const Size(64, AppSpacing.buttonHeight),
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.button,
+          ),
+          elevation: AppElevation.level1,
+          textStyle: AppTypography.textTheme.labelLarge,
+        ),
+      ),
+
+      // Filled buttons
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(64, AppSpacing.buttonHeight),
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.button,
+          ),
+          textStyle: AppTypography.textTheme.labelLarge,
+        ),
+      ),
+
+      // Outlined buttons
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(64, AppSpacing.buttonHeight),
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.button,
+          ),
+          textStyle: AppTypography.textTheme.labelLarge,
+        ),
+      ),
+
+      // Text buttons
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(64, AppSpacing.buttonHeight),
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.button,
+          ),
+          textStyle: AppTypography.textTheme.labelLarge,
+        ),
+      ),
+
+      // Input fields
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colorScheme.surfaceContainerHighest,
+        border: OutlineInputBorder(
+          borderRadius: AppRadius.input,
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: AppRadius.input,
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: AppRadius.input,
+          borderSide: BorderSide(color: colorScheme.primary, width: 2),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: AppRadius.input,
+          borderSide: BorderSide(color: colorScheme.error),
+        ),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+      ),
+
+      // Chips
+      chipTheme: ChipThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.chip,
+        ),
+      ),
+
+      // Dialogs
+      dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.dialog,
+        ),
+      ),
+
+      // Bottom sheets
+      bottomSheetTheme: BottomSheetThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.bottomSheet,
+        ),
+        showDragHandle: true,
+      ),
+
+      // Floating action button
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+      ),
+
+      // Navigation bar
+      navigationBarTheme: const NavigationBarThemeData(
+        elevation: 0,
+        height: 80,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      ),
+
+      // Divider
+      dividerTheme: DividerThemeData(
+        thickness: 1,
+        color: colorScheme.outlineVariant,
+      ),
+
+      // Extensions
+      extensions: [
+        colorsExtension,
+      ],
+    );
+  }
+}

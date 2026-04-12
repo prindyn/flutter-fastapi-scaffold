@@ -1,0 +1,229 @@
+#!/bin/bash
+# MCP Profile Manager - Project Level
+# Manages MCP server configurations by combining profile files
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+MCP_DIR="$PROJECT_DIR/.mcp"
+PROFILES_DIR="$MCP_DIR/profiles"
+MCP_CONFIG="$MCP_DIR/config.json"
+ACTIVE_FILE="$MCP_DIR/.active"
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+show_help() {
+    echo -e "${CYAN}MCP Profile Manager${NC} - Project Level"
+    echo ""
+    echo "Usage: scripts/mcp-switch <command> [profiles...]"
+    echo ""
+    echo -e "${BLUE}Commands:${NC}"
+    echo "  list              List available profiles"
+    echo "  active            Show currently active profiles"
+    echo "  enable <profiles> Enable one or more profiles (combines them)"
+    echo "  disable           Disable all MCP servers"
+    echo "  add <name>        Create a new empty profile"
+    echo "  edit <name>       Edit a profile with \$EDITOR"
+    echo "  show <name>       Display profile contents"
+    echo ""
+    echo -e "${BLUE}Examples:${NC}"
+    echo "  scripts/mcp-switch list"
+    echo "  scripts/mcp-switch enable github"
+    echo "  scripts/mcp-switch enable github sentry supabase"
+    echo "  scripts/mcp-switch disable"
+    echo ""
+}
+
+list_profiles() {
+    echo -e "${BLUE}Available MCP Profiles:${NC}"
+    echo ""
+
+    for f in "$PROFILES_DIR"/*.json; do
+        if [ -f "$f" ]; then
+            name=$(basename "$f" .json)
+            if [ -f "$ACTIVE_FILE" ] && grep -qx "$name" "$ACTIVE_FILE" 2>/dev/null; then
+                echo -e "  ${GREEN}●${NC} $name ${GREEN}(active)${NC}"
+            else
+                echo -e "  ○ $name"
+            fi
+        fi
+    done
+    echo ""
+}
+
+show_active() {
+    echo -e "${BLUE}Active profiles:${NC}"
+    if [ -f "$ACTIVE_FILE" ] && [ -s "$ACTIVE_FILE" ]; then
+        while IFS= read -r profile; do
+            echo -e "  ${GREEN}●${NC} $profile"
+        done < "$ACTIVE_FILE"
+    else
+        echo -e "  ${YELLOW}(none)${NC}"
+    fi
+    echo ""
+
+    if [ -f "$MCP_CONFIG" ]; then
+        echo -e "${BLUE}MCP servers in .mcp/config.json:${NC}"
+        servers=$(jq -r '.mcpServers // {} | keys[]' "$MCP_CONFIG" 2>/dev/null)
+        if [ -n "$servers" ]; then
+            echo "$servers" | while read -r server; do
+                echo "  - $server"
+            done
+        else
+            echo -e "  ${YELLOW}(none)${NC}"
+        fi
+    else
+        echo -e "${YELLOW}No .mcp/config.json found${NC}"
+    fi
+}
+
+enable_profiles() {
+    if [ $# -eq 0 ]; then
+        echo -e "${RED}Error: No profiles specified${NC}"
+        echo "Usage: scripts/mcp-switch enable <profile1> [profile2] ..."
+        exit 1
+    fi
+
+    # Start with empty servers object
+    combined='{}'
+
+    # Clear active file
+    > "$ACTIVE_FILE"
+
+    for profile in "$@"; do
+        profile_file="$PROFILES_DIR/$profile.json"
+        if [ ! -f "$profile_file" ]; then
+            echo -e "${RED}Error: Profile '$profile' not found${NC}"
+            echo "Available profiles:"
+            ls "$PROFILES_DIR"/*.json 2>/dev/null | xargs -n1 basename | sed 's/\.json$//' | sed 's/^/  /'
+            exit 1
+        fi
+
+        # Merge servers from this profile
+        profile_content=$(cat "$profile_file")
+        combined=$(echo "$combined" | jq --argjson new "$profile_content" '. + $new')
+
+        # Track active profile
+        echo "$profile" >> "$ACTIVE_FILE"
+    done
+
+    # Wrap in mcpServers
+    final=$(echo "{}" | jq --argjson servers "$combined" '.mcpServers = $servers')
+
+    # Write to config
+    echo "$final" | jq '.' > "$MCP_CONFIG"
+
+    echo -e "${GREEN}Enabled profiles:${NC} $*"
+    echo ""
+    echo "MCP servers configured:"
+    jq -r '.mcpServers | keys[]' "$MCP_CONFIG" 2>/dev/null | while read -r server; do
+        echo -e "  ${GREEN}●${NC} $server"
+    done
+    echo ""
+    echo -e "${YELLOW}Restart Claude Code to apply changes${NC}"
+}
+
+disable_all() {
+    echo '{"mcpServers":{}}' | jq '.' > "$MCP_CONFIG"
+    > "$ACTIVE_FILE"
+
+    echo -e "${GREEN}All MCP servers disabled${NC}"
+    echo -e "${YELLOW}Restart Claude Code to apply changes${NC}"
+}
+
+add_profile() {
+    if [ -z "$1" ]; then
+        echo -e "${RED}Error: Profile name required${NC}"
+        exit 1
+    fi
+
+    profile_file="$PROFILES_DIR/$1.json"
+    if [ -f "$profile_file" ]; then
+        echo -e "${RED}Error: Profile '$1' already exists${NC}"
+        exit 1
+    fi
+
+    cat > "$profile_file" << 'EOF'
+{
+  "server-name": {
+    "type": "http",
+    "url": "https://example.com/mcp"
+  }
+}
+EOF
+
+    echo -e "${GREEN}Created profile: $1${NC}"
+    echo "Edit with: scripts/mcp-switch edit $1"
+}
+
+edit_profile() {
+    if [ -z "$1" ]; then
+        echo -e "${RED}Error: Profile name required${NC}"
+        exit 1
+    fi
+
+    profile_file="$PROFILES_DIR/$1.json"
+    if [ ! -f "$profile_file" ]; then
+        echo -e "${RED}Error: Profile '$1' not found${NC}"
+        exit 1
+    fi
+
+    ${EDITOR:-vim} "$profile_file"
+}
+
+show_profile() {
+    if [ -z "$1" ]; then
+        echo -e "${RED}Error: Profile name required${NC}"
+        exit 1
+    fi
+
+    profile_file="$PROFILES_DIR/$1.json"
+    if [ ! -f "$profile_file" ]; then
+        echo -e "${RED}Error: Profile '$1' not found${NC}"
+        exit 1
+    fi
+
+    echo -e "${BLUE}Profile: $1${NC}"
+    echo ""
+    jq '.' "$profile_file"
+}
+
+# Main command handler
+case "${1:-}" in
+    list|ls)
+        list_profiles
+        ;;
+    active|status)
+        show_active
+        ;;
+    enable|on)
+        shift
+        enable_profiles "$@"
+        ;;
+    disable|off)
+        disable_all
+        ;;
+    add|new)
+        add_profile "$2"
+        ;;
+    edit)
+        edit_profile "$2"
+        ;;
+    show|cat)
+        show_profile "$2"
+        ;;
+    help|--help|-h|"")
+        show_help
+        ;;
+    *)
+        echo -e "${RED}Unknown command: $1${NC}"
+        echo ""
+        show_help
+        exit 1
+        ;;
+esac

@@ -1,0 +1,363 @@
+# Flutter + FastAPI Scaffold Configuration
+# Edit these values before running ./setup.sh
+
+project:
+  name: "my-app"                          # Project name (lowercase, hyphens)
+  display_name: "My App"                  # Human-readable name
+  description: "A Flutter + FastAPI app"  # Brief description
+  bundle_id: "com.example.myapp"          # iOS/Android bundle identifier
+  deep_link_scheme: "com.example.myapp"   # Deep link URL scheme
+
+# =============================================================================
+# DEPLOYMENT CONFIGURATION
+# =============================================================================
+
+deployment:
+  # Backend deployment platform
+  backend:
+    provider: "render"                    # render | fly | railway | aws | gcp | none
+
+    # Render.com settings
+    render:
+      staging_service_id: ""
+      production_service_id: ""
+
+    # Fly.io settings
+    fly:
+      app_name: ""
+      region: "iad"                       # Primary region
+
+    # Railway settings
+    railway:
+      project_id: ""
+      environment_id: ""
+
+    # AWS settings (ECS/Lambda)
+    aws:
+      region: "us-east-1"
+      ecs_cluster: ""
+      ecs_service: ""
+
+    # GCP settings (Cloud Run)
+    gcp:
+      project_id: ""
+      region: "us-central1"
+      service_name: ""
+
+  # Flutter app deployment
+  flutter:
+    ios:
+      enabled: true
+      distribution: "testflight"          # testflight | firebase | none
+
+    android:
+      enabled: true
+      distribution: "firebase"            # play_store | firebase | none
+
+    web:
+      enabled: false
+      hosting: "none"                     # firebase | vercel | netlify | cloudflare | render | s3 | none
+      domain: ""                          # Custom domain (optional)
+
+      # Firebase Hosting
+      firebase:
+        project_id: ""
+
+      # Vercel
+      vercel:
+        project_id: ""
+        team_id: ""
+
+      # Netlify
+      netlify:
+        site_id: ""
+
+      # Cloudflare Pages
+      cloudflare:
+        project_name: ""
+        account_id: ""
+
+      # AWS S3 + CloudFront
+      s3:
+        bucket: ""
+        cloudfront_distribution_id: ""
+
+# =============================================================================
+# APPLE DEVELOPER CONFIGURATION
+# =============================================================================
+
+apple:
+  team_id: ""                             # Apple Developer Team ID (10 chars)
+  team_name: ""                           # Team name for signing
+  app_store_provisioning_profile: ""      # App Store provisioning profile name
+  key_id: ""                              # App Store Connect API Key ID
+  issuer_id: ""                           # App Store Connect Issuer ID
+
+# =============================================================================
+# AUTHENTICATION CONFIGURATION
+# =============================================================================
+
+auth:
+  provider: "supabase"                    # supabase | firebase | auth0 | clerk | cognito | custom | none
+
+  # Supabase Auth
+  supabase:
+    project_url: ""
+    anon_key: ""
+    jwt_secret: ""                        # For backend JWT verification
+
+  # Firebase Auth
+  firebase:
+    project_id: ""
+    web_api_key: ""
+    # iOS and Android use google-services files
+
+  # Auth0
+  auth0:
+    domain: ""                            # e.g., myapp.auth0.com
+    client_id: ""
+    audience: ""                          # API identifier
+
+  # Clerk
+  clerk:
+    publishable_key: ""
+    secret_key: ""
+
+  # AWS Cognito
+  cognito:
+    user_pool_id: ""
+    client_id: ""
+    region: "us-east-1"
+
+  # OAuth providers to enable (when using auth provider that supports them)
+  oauth:
+    google: true
+    apple: true
+    github: false
+    microsoft: false
+    facebook: false
+    twitter: false
+
+# =============================================================================
+# DATABASE CONFIGURATION
+# =============================================================================
+
+database:
+  provider: "postgres"                    # postgres | mysql | sqlite | mongodb | none
+
+  # For cloud-hosted databases
+  hosted:
+    provider: "supabase"                  # supabase | planetscale | neon | railway | atlas | none
+
+  # Local development
+  local:
+    use_docker: true                      # Run database in docker-compose
+
+# =============================================================================
+# OBSERVABILITY CONFIGURATION
+# =============================================================================
+
+observability:
+  # Error tracking
+  error_tracking:
+    provider: "sentry"                    # sentry | bugsnag | rollbar | none
+
+    sentry:
+      # DSNs set via environment variables/secrets
+      sample_rate: 0.1                    # Trace sample rate (0.0 - 1.0)
+
+    bugsnag:
+      api_key: ""
+
+    rollbar:
+      access_token: ""
+
+  # Logging
+  logging:
+    provider: "grafana"                   # grafana | datadog | elastic | aws | none
+
+    grafana:
+      # Loki for logs
+      loki_enabled: true
+
+    datadog:
+      site: "datadoghq.com"               # datadoghq.com | datadoghq.eu | etc.
+
+    elastic:
+      cloud_id: ""
+
+    aws:
+      log_group: ""
+
+  # Metrics & Tracing
+  metrics:
+    provider: "grafana"                   # grafana | datadog | newrelic | none
+
+    grafana:
+      # Mimir for metrics, Tempo for traces
+      mimir_enabled: true
+      tempo_enabled: true
+
+    datadog:
+      apm_enabled: true
+
+    newrelic:
+      license_key: ""
+
+  # Uptime monitoring
+  uptime:
+    provider: "grafana"                   # grafana | pingdom | betteruptime | none
+
+    endpoints:
+      - path: "/health"
+        interval: 60                      # seconds
+
+  # Alerting
+  alerting:
+    enabled: true
+    channels:
+      discord: false
+      slack: false
+      pagerduty: false
+      email: false
+
+# =============================================================================
+# NOTIFICATIONS
+# =============================================================================
+
+notifications:
+  discord:
+    enabled: false
+    # Webhook URL set via secrets
+
+  slack:
+    enabled: false
+    # Webhook URL set via secrets
+
+# =============================================================================
+# FEATURES
+# =============================================================================
+
+features:
+  # AI/LLM Integration
+  ai:
+    enabled: false
+    providers:
+      openai: false
+      anthropic: false
+      google: false                       # Gemini
+
+  # Real-time features
+  realtime:
+    enabled: false
+    provider: "supabase"                  # supabase | firebase | pusher | ably | none
+
+  # File storage
+  storage:
+    enabled: false
+    provider: "supabase"                  # supabase | firebase | s3 | cloudflare_r2 | none
+
+  # Push notifications
+  push_notifications:
+    enabled: false
+    provider: "firebase"                  # firebase | onesignal | none
+
+  # Background tasks / Job queues
+  background_tasks:
+    enabled: false
+    provider: "redis"                     # redis | celery | none
+
+  # Caching
+  caching:
+    enabled: false
+    provider: "redis"                     # redis | memcached | none
+
+  # iOS Live Activities (iOS 16+)
+  live_activities:
+    enabled: false
+
+  # In-app purchases
+  in_app_purchases:
+    enabled: false
+    provider: "revenuecat"                # revenuecat | native | none
+
+  # Analytics
+  analytics:
+    enabled: false
+    providers:
+      mixpanel: false
+      amplitude: false
+      posthog: false
+      firebase: false
+
+  # Feature flags
+  feature_flags:
+    enabled: false
+    provider: "none"                      # launchdarkly | posthog | none
+
+  # Offline support
+  offline:
+    enabled: true
+    local_storage: "hive"                 # hive | sqflite | isar
+
+# =============================================================================
+# DESIGN SYSTEM (defaults - can be customized during setup)
+# =============================================================================
+
+design_system:
+  # Brand colors (hex format)
+  colors:
+    primary: "#6750A4"
+    secondary: "#625B71"
+    tertiary: "#7D5260"
+    error: "#B3261E"
+    neutral: "#79747E"
+
+  # Visual style: minimal | bold | soft | dark_first
+  style: "minimal"
+
+  # Typography (Google Fonts names)
+  typography:
+    heading: "Inter"
+    body: "Inter"
+    mono: "JetBrains Mono"
+
+  # Corner radius: none | small | medium | large | pill
+  corners: "medium"
+
+  # Spacing density: compact | default | spacious
+  density: "default"
+
+  # Shadow intensity: none | subtle | medium | prominent
+  elevation: "subtle"
+
+  # Dark mode support
+  dark_mode:
+    enabled: true
+    as_default: false
+
+# =============================================================================
+# DEVELOPMENT
+# =============================================================================
+
+development:
+  # Pre-commit hooks
+  pre_commit:
+    enabled: true
+    python_lint: true                     # ruff
+    python_test: true                     # pytest (fast subset)
+    flutter_analyze: true
+    flutter_test: true
+    signing_guard: true                   # Prevent accidental Xcode signing changes
+
+  # Code generation
+  code_gen:
+    freezed: false                        # Immutable classes
+    json_serializable: false              # JSON serialization
+    auto_route: false                     # Type-safe routing
+    riverpod: false                       # Alternative state management
+
+  # API documentation
+  api_docs:
+    swagger: true
+    redoc: true

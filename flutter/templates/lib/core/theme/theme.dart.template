@@ -1,0 +1,11 @@
+/// Design system theme exports.
+/// Generated from scaffold.config.yaml during setup.
+///
+/// Component library: {{DS_COMPONENT_LIB}}
+library;
+
+export 'app_colors.dart';
+export 'app_spacing.dart';
+export 'app_theme.dart';
+export 'app_typography.dart';
+{{DS_SHADCN_EXPORT}}
