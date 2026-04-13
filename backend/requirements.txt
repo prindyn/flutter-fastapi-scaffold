@@ -17,7 +17,7 @@ email-validator==2.2.0
 # AUTHENTICATION
 # =============================================================================
 # Core JWT (required for all auth providers)
-pyjwt[crypto]==2.9.0
+pyjwt[crypto]==2.12.1
 
 # Firebase Auth (uncomment if using Firebase)
 # firebase-admin==6.5.0
