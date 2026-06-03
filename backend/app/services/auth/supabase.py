@@ -29,10 +29,16 @@ class SupabaseAuthProvider(AuthProvider):
                 self.jwt_secret,
                 algorithms=["HS256"],
                 audience="authenticated",
+                leeway=30,
+                options={"require": ["exp", "sub"]},
             )
 
+            sub = payload.get("sub")
+            if not sub:
+                raise AuthenticationError("Token missing subject", "invalid_token")
+
             return AuthUser(
-                id=payload.get("sub"),
+                id=sub,
                 email=payload.get("email"),
                 email_verified=payload.get("email_confirmed_at") is not None,
                 provider="supabase",

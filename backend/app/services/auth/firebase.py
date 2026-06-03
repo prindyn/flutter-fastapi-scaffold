@@ -5,7 +5,11 @@ Firebase authentication provider.
 import os
 from typing import Optional
 
+import structlog
+
 from app.services.auth.base import AuthProvider, AuthUser, AuthenticationError
+
+logger = structlog.get_logger(__name__)
 
 
 class FirebaseAuthProvider(AuthProvider):
@@ -40,23 +44,31 @@ class FirebaseAuthProvider(AuthProvider):
 
     async def verify_token(self, token: str) -> AuthUser:
         """Verify Firebase ID token."""
+        from firebase_admin import auth
+
         try:
-            from firebase_admin import auth
-
             decoded_token = auth.verify_id_token(token)
+        except (
+            auth.InvalidIdTokenError,
+            auth.ExpiredIdTokenError,
+            auth.RevokedIdTokenError,
+            auth.UserDisabledError,
+        ) as e:
+            # Log the underlying reason server-side; return a generic message so
+            # we don't leak verification internals to the client.
+            logger.info("firebase_token_verification_failed", error=str(e), error_type=type(e).__name__)
+            raise AuthenticationError("Invalid or expired token", "invalid_token") from e
+        # Any other exception (programming errors, SDK/config issues) propagates.
 
-            return AuthUser(
-                id=decoded_token["uid"],
-                email=decoded_token.get("email"),
-                name=decoded_token.get("name"),
-                picture=decoded_token.get("picture"),
-                email_verified=decoded_token.get("email_verified", False),
-                provider="firebase",
-                raw_claims=decoded_token,
-            )
-
-        except Exception as e:
-            raise AuthenticationError(f"Firebase auth failed: {e}", "invalid_token")
+        return AuthUser(
+            id=decoded_token["uid"],
+            email=decoded_token.get("email"),
+            name=decoded_token.get("name"),
+            picture=decoded_token.get("picture"),
+            email_verified=decoded_token.get("email_verified", False),
+            provider="firebase",
+            raw_claims=decoded_token,
+        )
 
     async def get_user(self, user_id: str) -> Optional[AuthUser]:
         """Get user from Firebase."""

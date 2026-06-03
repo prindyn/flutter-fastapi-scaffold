@@ -22,6 +22,11 @@ class CognitoAuthProvider(AuthProvider):
         if not self.user_pool_id:
             raise ValueError("COGNITO_USER_POOL_ID is required for Cognito auth")
 
+        if not self.client_id:
+            # Required so the audience is always verified - without it a token
+            # minted for a different app client in the same pool would be accepted.
+            raise ValueError("COGNITO_CLIENT_ID is required for Cognito auth")
+
         self.issuer = f"https://cognito-idp.{self.region}.amazonaws.com/{self.user_pool_id}"
         self.jwks_url = f"{self.issuer}/.well-known/jwks.json"
         self.jwks_client = PyJWKClient(self.jwks_url)
@@ -36,22 +41,27 @@ class CognitoAuthProvider(AuthProvider):
                 signing_key.key,
                 algorithms=["RS256"],
                 issuer=self.issuer,
+                leeway=30,
+                options={"require": ["exp", "sub"]},
             )
 
-            # Validate token_use claim
+            # Only ID tokens are accepted: they are the identity tokens and
+            # carry the user's email/profile. Access tokens are for API
+            # authorization, do not carry email, and must be rejected here.
             token_use = payload.get("token_use")
-            if token_use not in ["id", "access"]:
+            if token_use != "id":
                 raise AuthenticationError("Invalid token_use claim", "invalid_token")
 
-            # For ID tokens, client_id is in 'aud'; for access tokens, it's in 'client_id'
-            if self.client_id:
-                if token_use == "id" and payload.get("aud") != self.client_id:
-                    raise AuthenticationError("Invalid audience", "invalid_token")
-                if token_use == "access" and payload.get("client_id") != self.client_id:
-                    raise AuthenticationError("Invalid client_id", "invalid_token")
+            # For ID tokens the app client id is in 'aud'.
+            if payload.get("aud") != self.client_id:
+                raise AuthenticationError("Invalid audience", "invalid_token")
+
+            sub = payload.get("sub")
+            if not sub:
+                raise AuthenticationError("Token missing subject", "invalid_token")
 
             return AuthUser(
-                id=payload.get("sub"),
+                id=sub,
                 email=payload.get("email"),
                 name=payload.get("name") or payload.get("cognito:username"),
                 email_verified=payload.get("email_verified", False),

@@ -4,7 +4,7 @@ Base authentication provider abstraction.
 
 import os
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 
@@ -18,11 +18,10 @@ class AuthUser:
     picture: Optional[str] = None
     email_verified: bool = False
     provider: str = "unknown"
-    raw_claims: dict = None
-
-    def __post_init__(self):
-        if self.raw_claims is None:
-            self.raw_claims = {}
+    # Sensitive: the full set of verified token claims. For server-side use
+    # only - must NOT be returned to clients (may contain provider internals,
+    # session ids, etc.).
+    raw_claims: dict = field(default_factory=dict)
 
 
 class AuthProvider(ABC):
@@ -53,14 +52,14 @@ class AuthenticationError(Exception):
         super().__init__(message)
 
 
-def get_auth_provider() -> Optional[AuthProvider]:
-    """
-    Get the configured authentication provider.
+# Cached provider singleton. Building a provider constructs a PyJWKClient
+# (and its in-process JWKS cache); rebuilding it per request would defeat that
+# cache and add a JWKS round-trip to every authenticated call. We cache by the
+# resolved AUTH_PROVIDER value so a changed env (mainly in tests) rebuilds.
+_provider_cache: tuple[str, Optional[AuthProvider]] | None = None
 
-    Returns None if auth is disabled.
-    """
-    provider_name = os.getenv("AUTH_PROVIDER", "none").lower()
 
+def _build_auth_provider(provider_name: str) -> Optional[AuthProvider]:
     if provider_name == "none" or not provider_name:
         return None
 
@@ -91,3 +90,26 @@ def get_auth_provider() -> Optional[AuthProvider]:
 
     else:
         raise ValueError(f"Unknown auth provider: {provider_name}")
+
+
+def get_auth_provider() -> Optional[AuthProvider]:
+    """
+    Get the configured authentication provider (cached as a singleton).
+
+    Returns None if auth is disabled.
+    """
+    global _provider_cache
+    provider_name = os.getenv("AUTH_PROVIDER", "none").lower()
+
+    if _provider_cache is not None and _provider_cache[0] == provider_name:
+        return _provider_cache[1]
+
+    provider = _build_auth_provider(provider_name)
+    _provider_cache = (provider_name, provider)
+    return provider
+
+
+def _reset_auth_provider() -> None:
+    """Clear the cached provider. Intended for tests."""
+    global _provider_cache
+    _provider_cache = None

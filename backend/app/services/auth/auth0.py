@@ -36,13 +36,17 @@ class Auth0Provider(AuthProvider):
                 algorithms=["RS256"],
                 audience=self.audience,
                 issuer=self.issuer,
+                leeway=30,
+                options={"require": ["exp", "sub"]},
             )
 
             # Auth0 uses 'sub' for user ID
-            user_id = payload.get("sub")
+            sub = payload.get("sub")
+            if not sub:
+                raise AuthenticationError("Token missing subject", "invalid_token")
 
             return AuthUser(
-                id=user_id,
+                id=sub,
                 email=payload.get("email"),
                 name=payload.get("name"),
                 picture=payload.get("picture"),
