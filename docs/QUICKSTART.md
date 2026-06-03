@@ -61,7 +61,7 @@ API_BASE_URL=http://localhost:8000
 
 Terminal 1 - Backend:
 ```bash
-./scripts/dev.sh
+./scripts/run-dev
 ```
 
 Terminal 2 - Flutter:

@@ -11,7 +11,7 @@ A production-ready scaffold for Flutter + Python/FastAPI applications with compr
 - **Observability**: Sentry, Grafana Cloud, Datadog
 - **CI/CD**: Automated testing, deployment, and notifications
 - **Pre-commit Hooks**: Linting, tests, and signing guards
-- **MCP Integration**: Auto-create GitHub repo and configure secrets
+- **MCP Integration**: Optional GitHub MCP for repo/secrets management via Claude Code
 - **Claude Code Skills**: Pre-configured AI development workflows
 
 ## Quick Start
@@ -45,18 +45,18 @@ apple:
   team_id: "XXXXXXXXXX"
 ```
 
-### 2. Enable MCP (Optional but Recommended)
+### 2. Enable MCP (Optional)
 
-Enable GitHub MCP for automated repository creation:
+Enable GitHub MCP if you want Claude Code to help you create the repository
+and configure secrets interactively after scaffolding:
 
 ```bash
 mcp-switch enable github
 ```
 
-This allows `setup.sh` to automatically:
-- Create a GitHub repository
-- Configure repository secrets
-- Set up branch protection rules
+Note: `setup.sh` itself does **not** create a GitHub repo or push secrets — it
+scaffolds your project locally and initializes a local git repository. Pushing
+to GitHub is a manual follow-up step (see below).
 
 ### 3. Run Setup
 
@@ -71,7 +71,18 @@ The setup script will:
 - Configure pre-commit hooks
 - Install direnv (adds `scripts/` to PATH)
 - Install Claude Code skills
-- **With MCP**: Auto-create GitHub repo and configure secrets
+- Initialize a local git repository with an initial commit
+
+### 4. Push to GitHub (Optional)
+
+Once scaffolding completes you can create a remote and push, e.g.:
+
+```bash
+gh repo create my-app --private --source=. --push
+```
+
+Configure repository secrets and branch protection rules from the GitHub UI or
+`gh` CLI as needed for your CI/CD workflows.
 
 ### 4. Start Development
 
@@ -188,6 +199,65 @@ auth:
     user_pool_id: "us-east-1_xxx"
     client_id: "xxx"
 ```
+
+## In-App Purchases (RevenueCat)
+
+Server-authoritative subscriptions for Flutter + FastAPI: the client SDK runs
+the purchase UX, RevenueCat webhooks sync entitlement state to the backend, and
+the app gates premium content on the backend's verified entitlement.
+
+Ships inert. To enable:
+
+```yaml
+# scaffold.config.yaml
+features:
+  in_app_purchases:
+    enabled: true
+    provider: "revenuecat"
+```
+
+```dotenv
+# backend/.env — set IAP_PROVIDER and the dashboard webhook secret
+IAP_PROVIDER=revenuecat
+IAP_STORE=sqlalchemy            # memory for dev; sqlalchemy (DATABASE_URL) for prod
+REVENUECAT_WEBHOOK_AUTH_HEADER=Bearer your-long-random-secret
+
+# flutter/.env — enable + public SDK keys
+IAP_ENABLED=true
+REVENUECAT_APPLE_API_KEY=appl_xxx
+REVENUECAT_GOOGLE_API_KEY=goog_xxx
+```
+
+Android needs `MainActivity` to extend `FlutterFragmentActivity` and
+`minSdk >= 23`. Full setup, the webhook event→entitlement mapping, security
+notes, and removal instructions: **[docs/integrations/revenuecat.md](docs/integrations/revenuecat.md)**.
+
+## Security & Resilience
+
+Ready-to-use, mostly-inert-until-configured infrastructure:
+
+- **Backend:** security-headers + request-size-limit middleware, sanitized error
+  handler (`request_id`), structlog secret/email scrubbing, `redact_pii`,
+  `AsyncCircuitBreaker`, `CacheStore` (Redis + in-memory fallback), sliding-window
+  rate limiter, trusted-proxy client-IP extraction, and an anonymous rate-limited
+  `/api/v1/feedback` endpoint.
+- **Flutter:** Sentry zone-bootstrap (`configureObservability`), secure storage,
+  screenshot-blocking `SecureScreenMixin`, root/jailbreak probe, install-id, and
+  bug-report link/API helpers.
+- **Dev:** `python3 scripts/gates.py run|context|list` — one agent-friendly runner
+  over your lint/test/analyze gates (`gates.toml`).
+
+Details and per-piece wiring: **[docs/security-and-resilience.md](docs/security-and-resilience.md)**.
+
+## Networking & Offline (Flutter)
+
+- **`ApiClient`** (`core/network/`) — authenticated JSON client with 401→refresh→retry,
+  typed `ApiException` (`statusCode`/`code`), and optional `X-Installation-Id`. Auth-agnostic.
+- **Offline-first layer** (`core/offline/`) — local-first cache + durable sync queue that
+  drains on reconnect, generic over your models via `SyncableEntity` + `EntitySyncConfig<T>`.
+  Encrypted Hive storage; backend-agnostic remote ops.
+
+Guide: **[docs/networking-and-offline.md](docs/networking-and-offline.md)**.
 
 ## Deployment
 
