@@ -1,0 +1,111 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'purchases_config.dart';
+
+/// A user's entitlement as reported by the backend - the source of truth.
+///
+/// The client SDK is used only for the purchase UX; access decisions should be
+/// based on [isActive] from this server-verified snapshot.
+class Entitlement {
+  const Entitlement({
+    required this.entitlementId,
+    required this.state,
+    required this.isActive,
+    this.productId,
+    this.store,
+    this.willRenew = false,
+    this.expiresAt,
+  });
+
+  final String entitlementId;
+  final String state;
+  final bool isActive;
+  final String? productId;
+  final String? store;
+  final bool willRenew;
+  final DateTime? expiresAt;
+
+  /// An empty, inactive entitlement (the default for unknown / signed-out users).
+  factory Entitlement.none([String entitlementId = 'pro']) => Entitlement(
+        entitlementId: entitlementId,
+        state: 'none',
+        isActive: false,
+      );
+
+  factory Entitlement.fromJson(Map<String, dynamic> json) => Entitlement(
+        entitlementId: json['entitlement_id'] as String? ?? 'pro',
+        state: json['state'] as String? ?? 'none',
+        isActive: json['is_active'] as bool? ?? false,
+        productId: json['product_id'] as String?,
+        store: json['store'] as String?,
+        willRenew: json['will_renew'] as bool? ?? false,
+        expiresAt: json['expires_at'] != null
+            ? DateTime.tryParse(json['expires_at'] as String)
+            : null,
+      );
+}
+
+/// Returns the caller's auth token (e.g. a Supabase/Firebase JWT), or null.
+typedef AuthTokenProvider = Future<String?> Function();
+
+/// Reads the server-side entitlement from `GET /api/v1/billing/entitlements/me`.
+class EntitlementApi {
+  EntitlementApi({http.Client? client, AuthTokenProvider? tokenProvider})
+      : _client = client ?? http.Client(),
+        _tokenProvider = tokenProvider;
+
+  final http.Client _client;
+  final AuthTokenProvider? _tokenProvider;
+
+  /// Fetch the current user's entitlement.
+  ///
+  /// The result distinguishes an *authoritative* answer from "couldn't check":
+  ///   - a non-null [Entitlement] (including [Entitlement.none]) is an
+  ///     authoritative answer from the server: a 200 body, or a 401/403 meaning
+  ///     the user is definitively not entitled. Callers may safely act on it,
+  ///     including downgrading to inactive.
+  ///   - `null` means we *could not determine* the entitlement (network error,
+  ///     timeout, or a 5xx / other transient status). Callers should treat this
+  ///     as "unknown" and keep the last-known value rather than failing closed
+  ///     and locking out a paying user on a transient blip.
+  ///
+  /// Security posture: this never *upgrades* a user to active on a guess — an
+  /// unknown result is null (no change), and the server remains the real gate.
+  Future<Entitlement?> fetch({String? entitlementId}) async {
+    final id = entitlementId ?? PurchasesConfig.entitlementId;
+    final token = await _tokenProvider?.call();
+    if (token == null || token.isEmpty) {
+      // No credentials => authoritatively not entitled.
+      return Entitlement.none(id);
+    }
+
+    final uri = Uri.parse(
+      '${PurchasesConfig.apiBaseUrl}/api/v1/billing/entitlements/me'
+      '?entitlement_id=$id',
+    );
+    try {
+      final response = await _client.get(
+        uri,
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      final status = response.statusCode;
+      if (status == 200) {
+        // Authoritative answer (may be authoritatively-inactive).
+        return Entitlement.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
+      }
+      if (status == 401 || status == 403) {
+        // Authoritative: the user is definitively not entitled.
+        return Entitlement.none(id);
+      }
+      // 5xx / 429 / anything else => transient, couldn't determine.
+      return null;
+    } catch (_) {
+      // Network error / timeout / malformed body => couldn't determine.
+      return null;
+    }
+  }
+}

@@ -1,0 +1,37 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+
+/// Configuration for the in-app purchases feature, read from `.env`.
+///
+/// The feature is inert until a platform API key is provided, so the scaffold
+/// ships safe-by-default: no key means no SDK calls and no paywall.
+class PurchasesConfig {
+  const PurchasesConfig._();
+
+  /// Whether the developer has opted in to in-app purchases.
+  static bool get enabled =>
+      (dotenv.env['IAP_ENABLED'] ?? 'false').toLowerCase() == 'true';
+
+  /// RevenueCat public SDK key for the current platform (`appl_` / `goog_`).
+  static String get apiKey {
+    if (Platform.isIOS || Platform.isMacOS) {
+      return (dotenv.env['REVENUECAT_APPLE_API_KEY'] ?? '').trim();
+    }
+    if (Platform.isAndroid) {
+      return (dotenv.env['REVENUECAT_GOOGLE_API_KEY'] ?? '').trim();
+    }
+    return '';
+  }
+
+  /// The entitlement identifier that unlocks premium content (matches backend).
+  static String get entitlementId =>
+      (dotenv.env['IAP_ENTITLEMENT_ID'] ?? 'pro').trim();
+
+  /// Base URL of the backend API (server-side source of truth).
+  static String get apiBaseUrl =>
+      (dotenv.env['API_BASE_URL'] ?? 'http://localhost:8000').trim();
+
+  /// True only when the feature is enabled AND a platform key is configured.
+  static bool get isConfigured => enabled && apiKey.isNotEmpty;
+}

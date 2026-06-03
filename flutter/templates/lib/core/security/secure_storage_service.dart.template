@@ -1,0 +1,61 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// Thin wrapper over the OS keychain / keystore for small secrets
+/// (install id, encryption keys, refresh tokens).
+///
+/// Use [SecureStorageService.test] in tests for an in-memory implementation
+/// with no platform channel.
+abstract class SecureStorageService {
+  factory SecureStorageService({FlutterSecureStorage? storage}) =
+      _PlatformSecureStorageService;
+
+  /// In-memory variant for tests.
+  factory SecureStorageService.test() = _InMemorySecureStorageService;
+
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
+class _PlatformSecureStorageService implements SecureStorageService {
+  _PlatformSecureStorageService({FlutterSecureStorage? storage})
+      : _storage = storage ?? const FlutterSecureStorage(
+          // Pin at-rest protection explicitly rather than relying on plugin
+          // defaults (which vary by version):
+          //  - Android: back the store with the Keystore-encrypted prefs.
+          //  - iOS/macOS: key stays available after first unlock but never
+          //    leaves the device (no iCloud keychain sync).
+          aOptions: AndroidOptions(encryptedSharedPreferences: true),
+          iOptions: IOSOptions(
+            accessibility: KeychainAccessibility.first_unlock_this_device,
+          ),
+          mOptions: MacOsOptions(
+            accessibility: KeychainAccessibility.first_unlock_this_device,
+          ),
+        );
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+}
+
+class _InMemorySecureStorageService implements SecureStorageService {
+  final Map<String, String> _data = {};
+
+  @override
+  Future<String?> read(String key) async => _data[key];
+
+  @override
+  Future<void> write(String key, String value) async => _data[key] = value;
+
+  @override
+  Future<void> delete(String key) async => _data.remove(key);
+}

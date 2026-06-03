@@ -1,0 +1,80 @@
+import 'dart:convert';
+
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:http/http.dart' as http;
+
+class FeedbackException implements Exception {
+  FeedbackException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Posts anonymous feedback to the backend `POST /api/v1/feedback` endpoint
+/// (rate-limited per client IP). No auth required — pairs with the in-app
+/// "Send feedback" form. For a zero-backend option, see [buildBugReportUri].
+class FeedbackApi {
+  FeedbackApi({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
+
+  String get _baseUrl =>
+      (dotenv.env['API_BASE_URL'] ?? 'http://localhost:8000').trim();
+
+  /// Submit feedback. [category] is a short tag (e.g. "bug", "idea"),
+  /// [message] is the user's text, [context] is optional structured metadata
+  /// (screen, app version…). Returns the server-assigned id.
+  Future<String> submit({
+    required String category,
+    required String message,
+    Map<String, dynamic>? context,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/api/v1/feedback');
+    try {
+      final response = await _client
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'category': category,
+              'message': message,
+              'context': context ?? {},
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        // Read the id defensively: the body may be empty, may not be a JSON
+        // object, or may carry a numeric / missing `id`. A successful submit
+        // must not be reported as a failure just because the id is unusual.
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map<String, dynamic>) {
+            return decoded['id']?.toString() ?? '';
+          }
+        } catch (_) {
+          // Non-JSON body on a 2xx — still a success, just no id.
+        }
+        return '';
+      }
+      if (response.statusCode == 429) {
+        throw FeedbackException('Too many submissions. Please try again later.');
+      }
+      throw FeedbackException(_errorMessage(response.body));
+    } on FeedbackException {
+      rethrow;
+    } catch (_) {
+      throw FeedbackException('Network error. Please check your connection.');
+    }
+  }
+
+  String _errorMessage(String body) {
+    try {
+      final detail = (jsonDecode(body) as Map<String, dynamic>)['detail'];
+      if (detail is String) return detail;
+    } catch (_) {
+      // fall through
+    }
+    return 'Failed to submit feedback';
+  }
+}

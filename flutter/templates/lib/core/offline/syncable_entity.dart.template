@@ -1,0 +1,107 @@
+/// Contract for any entity the offline layer can cache and sync.
+///
+/// Implement this on your domain models. JSON is the wire + storage format, so
+/// `toJson()` must round-trip through the matching `fromJson` in
+/// [EntitySyncConfig]. [updatedAt] drives last-write-wins conflict resolution.
+abstract class SyncableEntity {
+  String get id;
+  String get userId;
+  DateTime get updatedAt;
+  Map<String, dynamic> toJson();
+}
+
+enum SyncOperationType { create, update, delete }
+
+/// A queued mutation awaiting sync to the remote backend.
+class SyncOperation {
+  SyncOperation({
+    required this.id,
+    required this.type,
+    required this.entityType,
+    required this.entityId,
+    required this.timestamp,
+    this.data,
+  });
+
+  /// A create/update operation carrying the full entity JSON.
+  factory SyncOperation.upsert({
+    required SyncOperationType type,
+    required String entityType,
+    required String entityId,
+    required Map<String, dynamic> data,
+    required DateTime now,
+  }) =>
+      SyncOperation(
+        id: '${entityId}_${now.microsecondsSinceEpoch}',
+        type: type,
+        entityType: entityType,
+        entityId: entityId,
+        data: data,
+        timestamp: now,
+      );
+
+  /// A delete operation (no payload).
+  factory SyncOperation.remove({
+    required String entityType,
+    required String entityId,
+    required DateTime now,
+  }) =>
+      SyncOperation(
+        id: '${entityId}_del_${now.microsecondsSinceEpoch}',
+        type: SyncOperationType.delete,
+        entityType: entityType,
+        entityId: entityId,
+        timestamp: now,
+      );
+
+  factory SyncOperation.fromMap(String id, Map<String, dynamic> map) =>
+      SyncOperation(
+        id: id,
+        type: SyncOperationType.values.byName(map['type'] as String),
+        entityType: map['entity_type'] as String,
+        entityId: map['entity_id'] as String,
+        data: (map['data'] as Map?)?.cast<String, dynamic>(),
+        timestamp: DateTime.parse(map['timestamp'] as String),
+      );
+
+  final String id;
+  final SyncOperationType type;
+  final String entityType;
+  final String entityId;
+  final Map<String, dynamic>? data;
+  final DateTime timestamp;
+
+  Map<String, dynamic> toMap() => {
+        'type': type.name,
+        'entity_type': entityType,
+        'entity_id': entityId,
+        'data': data,
+        'timestamp': timestamp.toIso8601String(),
+      };
+}
+
+/// Registers one entity type with the [SyncEngine]: how to rebuild it from JSON
+/// and how to read/write it remotely. The remote closures are where you plug in
+/// Supabase, the [ApiClient], or any backend — the engine stays backend-agnostic.
+class EntitySyncConfig<T extends SyncableEntity> {
+  const EntitySyncConfig({
+    required this.typeKey,
+    required this.fromJson,
+    required this.fetchRemote,
+    required this.upsertRemote,
+    required this.deleteRemote,
+  });
+
+  /// Stable identifier for this entity type (also the local box name).
+  final String typeKey;
+  final T Function(Map<String, dynamic> json) fromJson;
+
+  /// Fetch all of [userId]'s rows from the backend as raw JSON.
+  final Future<List<Map<String, dynamic>>> Function(String userId) fetchRemote;
+
+  /// Insert-or-update one row on the backend.
+  final Future<void> Function(Map<String, dynamic> json) upsertRemote;
+
+  /// Delete one row on the backend by id.
+  final Future<void> Function(String id) deleteRemote;
+}

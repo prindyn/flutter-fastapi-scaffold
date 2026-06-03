@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
+
+import 'purchases_config.dart';
+import 'purchases_controller.dart';
+
+/// Presents the RevenueCat-hosted paywall and reconciles the result with the
+/// server-side entitlement.
+///
+/// Prefer the hosted paywall ([RevenueCatUI.presentPaywallIfNeeded]) - it is
+/// configured in the RevenueCat dashboard, so you can change pricing and copy
+/// without shipping an app update. To embed a paywall inline instead, use the
+/// `PaywallView` widget from `purchases_ui_flutter` (see docs).
+class Paywall {
+  const Paywall._();
+
+  /// Show the paywall only if the user lacks the entitlement. Returns true when
+  /// the user is (now) entitled.
+  static Future<bool> presentIfNeeded(PurchasesController controller) async {
+    if (!await _ensureAvailable(controller)) return controller.isEntitled;
+
+    final result =
+        await RevenueCatUI.presentPaywallIfNeeded(PurchasesConfig.entitlementId);
+    return _reconcile(controller, result);
+  }
+
+  /// Always show the paywall. Returns true when the user is (now) entitled.
+  static Future<bool> present(PurchasesController controller) async {
+    if (!await _ensureAvailable(controller)) return controller.isEntitled;
+
+    final result = await RevenueCatUI.presentPaywall();
+    return _reconcile(controller, result);
+  }
+
+  static Future<bool> _ensureAvailable(PurchasesController controller) async {
+    // Already entitled or feature disabled: nothing to present.
+    if (controller.isEntitled || !PurchasesConfig.isConfigured) return false;
+    return true;
+  }
+
+  static Future<bool> _reconcile(
+    PurchasesController controller,
+    PaywallResult result,
+  ) async {
+    if (result == PaywallResult.purchased || result == PaywallResult.restored) {
+      await controller.onPurchaseCompleted();
+    }
+    return controller.isEntitled;
+  }
+}
+
+/// A minimal screen that gates content behind an entitlement, showing a CTA
+/// that opens the paywall. Replace the locked/unlocked bodies with your own UI.
+class PaywallScreen extends StatelessWidget {
+  const PaywallScreen({
+    super.key,
+    required this.controller,
+    required this.unlocked,
+    this.title = 'Premium',
+  });
+
+  final PurchasesController controller;
+  final Widget unlocked;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        if (controller.isEntitled) return unlocked;
+        return Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.workspace_premium_outlined, size: 48),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Unlock $title',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    onPressed: controller.isLoading
+                        ? null
+                        : () => Paywall.presentIfNeeded(controller),
+                    child: const Text('See plans'),
+                  ),
+                  TextButton(
+                    onPressed: controller.restore,
+                    child: const Text('Restore purchases'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

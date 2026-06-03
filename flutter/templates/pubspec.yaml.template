@@ -32,8 +32,24 @@ dependencies:
   # LOCAL STORAGE
   # ==========================================================================
   shared_preferences: ^2.3.2
-  # hive: ^2.2.3           # Uncomment if not using forui (analyzer conflict)
-  # hive_flutter: ^1.1.0   # Uncomment if not using forui
+
+  # OFFLINE (optional: features.offline) — setup.sh uncomments when enabled.
+  # JSON-only (no hive_generator), so no forui conflict.
+  # hive: ^2.2.3
+  # hive_flutter: ^1.1.0
+  # connectivity_plus: ^6.1.0
+  # hive_generator: ^2.0.1   # only if you add Hive TypeAdapters (conflicts with forui)
+
+  # ==========================================================================
+  # CORE UTILITIES (always on) — secure storage + ids for ApiClient & offline
+  # ==========================================================================
+  flutter_secure_storage: ^9.2.2
+  uuid: ^4.5.1
+
+  # MOBILE HARDENING (optional: features.mobile_hardening) — native mobile only.
+  # setup.sh uncomments when enabled.
+  # screen_protector: ^1.5.2
+  # flutter_jailbreak_detection: ^1.10.0
 
   # ==========================================================================
   # UI COMPONENTS & DESIGN SYSTEM
@@ -108,9 +124,13 @@ dependencies:
   # firebase_analytics: ^11.3.3
 
   # ==========================================================================
-  # IN-APP PURCHASES (optional)
+  # IN-APP PURCHASES (RevenueCat) — optional: features.in_app_purchases
+  # setup.sh uncomments these + keeps the features/purchases/ slice when enabled.
+  # Android: MainActivity must extend FlutterFragmentActivity, minSdk >= 23.
+  # See docs/integrations/revenuecat.md
   # ==========================================================================
-  # purchases_flutter: ^8.2.0  # RevenueCat
+  # purchases_flutter: ^10.2.0      # RevenueCat core SDK
+  # purchases_ui_flutter: ^10.2.0   # RevenueCat hosted Paywalls UI
 
   # ==========================================================================
   # LIVE ACTIVITIES - iOS 16+ (optional)

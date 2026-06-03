@@ -1,0 +1,90 @@
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:purchases_flutter/purchases_flutter.dart';
+
+import 'purchases_config.dart';
+
+/// Thin abstraction over the purchase SDK so the rest of the app never imports
+/// RevenueCat directly. Swap the implementation to support another store or to
+/// stub purchases in tests.
+abstract class PurchasesService {
+  /// Whether the SDK is configured and usable on this build.
+  Future<bool> get isAvailable;
+
+  /// Bind purchases to your authenticated backend user id. Pass the SAME id you
+  /// use as the RevenueCat `app_user_id` so webhooks resolve to this user.
+  Future<void> logIn(String appUserId);
+
+  /// Detach from the current user (e.g. on sign-out).
+  Future<void> logOut();
+
+  /// Whether the SDK currently reports the entitlement as active (UX hint only;
+  /// the backend remains the source of truth).
+  Future<bool> hasActiveEntitlement(String entitlementId);
+
+  /// Restore previous purchases for the current user.
+  Future<void> restore();
+
+  /// Listen to SDK-side customer info changes (drives optimistic UI updates).
+  void addCustomerInfoListener(void Function() listener);
+  void removeCustomerInfoListener(void Function() listener);
+}
+
+/// RevenueCat-backed [PurchasesService].
+class RevenueCatPurchasesService implements PurchasesService {
+  final Map<void Function(), CustomerInfoUpdateListener> _listeners = {};
+
+  @override
+  Future<bool> get isAvailable async =>
+      PurchasesConfig.isConfigured && await Purchases.isConfigured;
+
+  @override
+  Future<void> logIn(String appUserId) async {
+    if (!await isAvailable) return;
+    await Purchases.logIn(appUserId);
+  }
+
+  @override
+  Future<void> logOut() async {
+    if (!await isAvailable) return;
+    // logOut throws if the SDK is already anonymous; guard, and still catch the
+    // race between the check and the call.
+    if (await Purchases.isAnonymous) return;
+    try {
+      await Purchases.logOut();
+    } on PlatformException catch (error) {
+      if (PurchasesErrorHelper.getErrorCode(error) ==
+          PurchasesErrorCode.logOutWithAnonymousUserError) {
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<bool> hasActiveEntitlement(String entitlementId) async {
+    if (!await isAvailable) return false;
+    final info = await Purchases.getCustomerInfo();
+    return info.entitlements.active[entitlementId]?.isActive ?? false;
+  }
+
+  @override
+  Future<void> restore() async {
+    if (!await isAvailable) return;
+    await Purchases.restorePurchases();
+  }
+
+  @override
+  void addCustomerInfoListener(void Function() listener) {
+    void wrapped(CustomerInfo _) => listener();
+    _listeners[listener] = wrapped;
+    Purchases.addCustomerInfoUpdateListener(wrapped);
+  }
+
+  @override
+  void removeCustomerInfoListener(void Function() listener) {
+    final wrapped = _listeners.remove(listener);
+    if (wrapped != null) {
+      Purchases.removeCustomerInfoUpdateListener(wrapped);
+    }
+  }
+}

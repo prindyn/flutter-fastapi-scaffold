@@ -1,0 +1,31 @@
+import 'package:flutter/widgets.dart';
+import 'package:screen_protector/screen_protector.dart';
+
+/// Mixin that turns on data-leakage protection for the lifetime of a screen.
+/// Drop it on the [State] of any screen showing credentials, tokens,
+/// payment details, or other sensitive content.
+///
+/// On Android this maps to `FLAG_SECURE`, blocking screenshots, screen
+/// recording, and the recents-overlay preview. On iOS, screenshots can't be
+/// blocked programmatically; the plugin approximates protection by rendering a
+/// `secureTextEntry` overlay so screen recordings show a blank surface.
+///
+/// ```dart
+/// class _AccountScreenState extends State<AccountScreen>
+///     with SecureScreenMixin { ... }
+/// ```
+mixin SecureScreenMixin<T extends StatefulWidget> on State<T> {
+  @override
+  void initState() {
+    super.initState();
+    // Swallow errors: failing to set FLAG_SECURE must never break the screen.
+    // The platform channel can throw on older Android or in tests with no host.
+    ScreenProtector.protectDataLeakageOn().catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    ScreenProtector.protectDataLeakageOff().catchError((_) {});
+    super.dispose();
+  }
+}

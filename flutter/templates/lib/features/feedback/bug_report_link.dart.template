@@ -1,0 +1,91 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:package_info_plus/package_info_plus.dart';
+
+/// Builds the destination URI for a "Report a bug" action, routed by the
+/// [destination] prefix so you can point at any public surface without forcing
+/// a login. Set the destination in `.env` as `BUG_REPORT_DESTINATION`.
+///
+///   - `mailto:bugs@example.com` → mailto with the template pre-filled in
+///     subject + body. Opens the user's mail app — the safest no-login path.
+///   - `https://github.com/owner/repo` → `/issues/new` with a Markdown template
+///     pre-filled (still requires a GitHub login to submit).
+///   - Any other URL → opened as-is, no pre-fill (e.g. a Google Form / Typeform).
+///
+/// Pre-fills always carry app name, version, build, and OS so triage doesn't
+/// need to ask the user for environment context.
+Future<Uri> buildBugReportUri(String destination) async {
+  final info = await PackageInfo.fromPlatform();
+  final footer =
+      '---\n${info.appName} v${info.version} (${info.buildNumber}) · ${_platformLabel()}';
+
+  final trimmed = destination.trim();
+  if (trimmed.toLowerCase().startsWith('mailto:')) {
+    final address = trimmed.substring('mailto:'.length).split('?').first;
+    // Build by hand: mail clients decode mailto bodies with RFC 3986
+    // percent-encoding only, so `Uri(queryParameters:)` (which uses `+` for
+    // spaces) renders `+` verbatim. encodeComponent gives space → %20.
+    final subject = Uri.encodeComponent('Bug report');
+    final body = Uri.encodeComponent('[Describe the bug here]\n\n\n$footer\n');
+    return Uri.parse('mailto:$address?subject=$subject&body=$body');
+  }
+
+  if (_isGithubRepoUrl(trimmed)) {
+    return Uri.parse('${_normalizeRepoBase(trimmed)}/issues/new').replace(
+      queryParameters: {
+        'title': 'Bug report',
+        'labels': 'bug',
+        'body': _githubBody(footer),
+      },
+    );
+  }
+
+  return Uri.parse(trimmed);
+}
+
+bool _isGithubRepoUrl(String url) =>
+    url.toLowerCase().startsWith('https://github.com/') ||
+    url.toLowerCase().startsWith('http://github.com/');
+
+/// Trim a trailing slash plus any `/issues` or `/issues/new` suffix so we
+/// always have a clean `https://github.com/owner/repo` base to append to.
+String _normalizeRepoBase(String repoUrl) {
+  var s = repoUrl.trim();
+  while (s.endsWith('/')) {
+    s = s.substring(0, s.length - 1);
+  }
+  for (final tail in const ['/issues/new', '/issues']) {
+    if (s.endsWith(tail)) {
+      s = s.substring(0, s.length - tail.length);
+    }
+  }
+  return s;
+}
+
+String _platformLabel() {
+  if (kIsWeb) return 'Web';
+  if (Platform.isIOS) return 'iOS';
+  if (Platform.isAndroid) return 'Android';
+  if (Platform.isMacOS) return 'macOS';
+  if (Platform.isWindows) return 'Windows';
+  if (Platform.isLinux) return 'Linux';
+  return Platform.operatingSystem;
+}
+
+String _githubBody(String footer) {
+  return '''
+**Describe the bug**
+<!-- What happened? -->
+
+**Steps to reproduce**
+1.
+2.
+3.
+
+**Expected behavior**
+<!-- What did you expect? -->
+
+$footer
+''';
+}

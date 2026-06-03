@@ -1,0 +1,121 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'entitlement.dart';
+import 'purchases_config.dart';
+import 'purchases_service.dart';
+
+/// Orchestrates the purchases feature for the UI layer.
+///
+/// Wire it up once (e.g. with `provider`) and feed it the authenticated user:
+///
+/// ```dart
+/// final controller = PurchasesController(
+///   tokenProvider: () async => Supabase.instance.client.auth.currentSession?.accessToken,
+/// );
+/// // when the user signs in / out:
+/// await controller.bindUser(userId: user.id);   // null id => signed out
+/// ```
+///
+/// Premium gating reads [isEntitled], which is backed by the server-verified
+/// [entitlement] - not the client SDK.
+class PurchasesController extends ChangeNotifier {
+  PurchasesController({
+    PurchasesService? service,
+    EntitlementApi? api,
+    AuthTokenProvider? tokenProvider,
+  })  : _service = service ?? RevenueCatPurchasesService(),
+        _api = api ?? EntitlementApi(tokenProvider: tokenProvider) {
+    _service.addCustomerInfoListener(_onSdkCustomerInfoChanged);
+  }
+
+  final PurchasesService _service;
+  final EntitlementApi _api;
+
+  Entitlement _entitlement = Entitlement.none();
+  bool _isLoading = false;
+  String? _currentUserId;
+
+  Entitlement get entitlement => _entitlement;
+  bool get isEntitled => _entitlement.isActive;
+  bool get isLoading => _isLoading;
+
+  /// Bind (or unbind) the authenticated user, then refresh entitlements.
+  Future<void> bindUser({required String? userId}) async {
+    if (userId == _currentUserId) return;
+    _currentUserId = userId;
+    if (userId == null) {
+      await _service.logOut();
+      _entitlement = Entitlement.none();
+      notifyListeners();
+      return;
+    }
+    await _service.logIn(userId);
+    await refresh();
+  }
+
+  /// Re-fetch the server-side entitlement (the source of truth).
+  Future<void> refresh() async {
+    if (!PurchasesConfig.enabled) return;
+    _setLoading(true);
+    try {
+      final result = await _api.fetch();
+      // `null` means the API couldn't determine the entitlement (transient 5xx
+      // / network error / timeout) — NOT an authoritative "inactive". In that
+      // case we KEEP the last-known [_entitlement] so a paying user isn't
+      // locked out of the UI by a momentary backend blip.
+      //
+      // Trade-off: a stale-active state may briefly show premium UI after a
+      // genuine downgrade if every refresh fails — that's acceptable because
+      // this is UX only. The SERVER remains the real gate: any server-verified
+      // action re-checks entitlement, so a non-entitled user can't actually use
+      // premium features regardless of what the client shows. We only replace
+      // [_entitlement] on an authoritative result (200 / 401 / 403).
+      if (result != null) {
+        _entitlement = result;
+      }
+    } finally {
+      _setLoading(false);
+    }
+  }
+
+  /// Restore prior purchases, then reconcile with the backend.
+  Future<void> restore() async {
+    await _service.restore();
+    await refresh();
+  }
+
+  /// Called after a paywall purchase completes to pull the updated entitlement.
+  /// The backend may lag the store by a webhook round-trip, so we poll briefly.
+  Future<void> onPurchaseCompleted() async {
+    // Disabled feature: don't spin 10s polling a refresh that no-ops.
+    if (!PurchasesConfig.enabled) return;
+    for (var attempt = 0; attempt < 5; attempt++) {
+      await refresh();
+      if (_entitlement.isActive) return;
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+  }
+
+  void _onSdkCustomerInfoChanged() {
+    // The SDK fires this listener for purchases/restores/expiries, but it can
+    // also fire before a user is bound (and before dotenv is ready). No-op until
+    // we have a bound user so we don't kick off a refresh with no auth context.
+    if (_currentUserId == null) return;
+    // Reconcile with the backend. Guard the fire-and-forget future so a failed
+    // refresh can't surface as an unhandled async error.
+    unawaited(refresh().catchError((_) {}));
+  }
+
+  void _setLoading(bool value) {
+    _isLoading = value;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _service.removeCustomerInfoListener(_onSdkCustomerInfoChanged);
+    super.dispose();
+  }
+}

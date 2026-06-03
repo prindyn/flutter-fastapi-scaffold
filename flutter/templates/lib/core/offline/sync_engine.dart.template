@@ -1,0 +1,269 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+
+import 'offline_store.dart';
+import 'syncable_entity.dart';
+
+/// Offline-first sync coordinator.
+///
+/// Register one [EntitySyncConfig] per entity type, then use
+/// [repository] for local-first CRUD. Writes go to the local store first and
+/// to the backend when online; failures are queued and drained automatically
+/// when connectivity returns.
+///
+/// ```dart
+/// final engine = SyncEngine(configs: [
+///   EntitySyncConfig<Note>(
+///     typeKey: 'notes',
+///     fromJson: Note.fromJson,
+///     fetchRemote: (uid) => api.get('/api/v1/notes?user=$uid').then((j) => (j['items'] as List).cast()),
+///     upsertRemote: (json) => api.post('/api/v1/notes', body: json),
+///     deleteRemote: (id) => api.delete('/api/v1/notes/$id'),
+///   ),
+/// ]);
+/// await engine.init();
+/// final notes = engine.repository<Note>('notes');
+/// await notes.save(note);          // local now, remote when online
+/// final all = await notes.getAll(userId);
+/// ```
+class SyncEngine {
+  SyncEngine({
+    OfflineStore? store,
+    Connectivity? connectivity,
+    required List<EntitySyncConfig> configs,
+    DateTime Function()? clock,
+  })  : _store = store ?? OfflineStore(),
+        _connectivity = connectivity ?? Connectivity(),
+        _now = clock ?? DateTime.now,
+        _configs = {for (final c in configs) c.typeKey: c};
+
+  final OfflineStore _store;
+  final Connectivity _connectivity;
+  final DateTime Function() _now;
+  final Map<String, EntitySyncConfig> _configs;
+
+  StreamSubscription<List<ConnectivityResult>>? _subscription;
+  final _onlineController = StreamController<bool>.broadcast();
+  bool _isOnline = true;
+  bool _isSyncing = false;
+
+  Stream<bool> get onlineStream => _onlineController.stream;
+  bool get isOnline => _isOnline;
+
+  Future<void> init() async {
+    await _store.init(_configs.keys.toList());
+    _isOnline = _anyOnline(await _connectivity.checkConnectivity());
+    _onlineController.add(_isOnline);
+
+    _subscription = _connectivity.onConnectivityChanged.listen((results) async {
+      final wasOnline = _isOnline;
+      _isOnline = _anyOnline(results);
+      if (_isOnline != wasOnline) {
+        _onlineController.add(_isOnline);
+        if (_isOnline) await processQueue();
+      }
+    });
+  }
+
+  bool _anyOnline(List<ConnectivityResult> results) =>
+      results.any((r) => r != ConnectivityResult.none);
+
+  /// Local-first repository for a registered entity type.
+  SyncRepository<T> repository<T extends SyncableEntity>(String typeKey) {
+    final config = _configs[typeKey];
+    if (config == null) {
+      throw StateError('No EntitySyncConfig registered for "$typeKey"');
+    }
+    return SyncRepository<T>._(
+      store: _store,
+      config: config as EntitySyncConfig<T>,
+      isOnline: () => _isOnline,
+      now: _now,
+    );
+  }
+
+  /// Drain the queued operations to the backend. Failed ops stay queued.
+  Future<void> processQueue() async {
+    if (!_isOnline || _isSyncing) return;
+    _isSyncing = true;
+    try {
+      for (final op in _store.queue()) {
+        final config = _configs[op.entityType];
+        if (config == null) {
+          await _store.dequeue(op.id); // unknown type — drop, don't loop forever
+          continue;
+        }
+        try {
+          await _dispatch(config, op);
+          await _store.dequeue(op.id);
+        } catch (_) {
+          // Keep in queue for the next attempt.
+        }
+      }
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
+  Future<void> _dispatch(EntitySyncConfig config, SyncOperation op) async {
+    switch (op.type) {
+      case SyncOperationType.create:
+      case SyncOperationType.update:
+        if (op.data != null) await config.upsertRemote(op.data!);
+      case SyncOperationType.delete:
+        await config.deleteRemote(op.entityId);
+    }
+  }
+
+  Future<void> clearLocalData() => _store.clearAll();
+
+  void dispose() {
+    _subscription?.cancel();
+    _onlineController.close();
+  }
+}
+
+/// Local-first CRUD for a single entity type. Obtain via [SyncEngine.repository].
+class SyncRepository<T extends SyncableEntity> {
+  SyncRepository._({
+    required OfflineStore store,
+    required EntitySyncConfig<T> config,
+    required bool Function() isOnline,
+    required DateTime Function() now,
+  })  : _store = store,
+        _config = config,
+        _isOnline = isOnline,
+        _now = now;
+
+  final OfflineStore _store;
+  final EntitySyncConfig<T> _config;
+  final bool Function() _isOnline;
+  final DateTime Function() _now;
+
+  String get _type => _config.typeKey;
+
+  /// Local entities for [userId], newest first; never throws.
+  List<T> _local(String userId) {
+    final items = _store
+        .allJson(_type)
+        .map(_config.fromJson)
+        .where((e) => e.userId == userId)
+        .toList();
+    items.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return items;
+  }
+
+  /// Returns local data immediately; when online, reconciles with remote and
+  /// refreshes the cache.
+  ///
+  /// Reconciliation rules (so a refresh never silently loses offline work):
+  ///   - last-write-wins on [SyncableEntity.updatedAt] for rows on both sides,
+  ///   - a row with a pending local mutation (queued create/update/delete) is
+  ///     never clobbered by remote until the queue drains — a pending edit
+  ///     keeps the local value, a pending delete stays deleted (not resurrected),
+  ///   - local-only rows created offline are preserved.
+  Future<List<T>> getAll(String userId) async {
+    final local = _local(userId);
+    if (!_isOnline()) return local;
+    try {
+      final remote = (await _config.fetchRemote(userId)).map(_config.fromJson).toList();
+      final remoteIds = remote.map((e) => e.id).toSet();
+      final localById = {for (final e in local) e.id: e};
+      final pending = _pendingOps();
+
+      final merged = <T>[];
+      for (final r in remote) {
+        final localRow = localById[r.id];
+        final pendingType = pending[r.id];
+        if (pendingType != null) {
+          // Unsynced local change wins until the queue drains.
+          if (localRow != null) {
+            // A pending edit is still in the local cache — keep the local value.
+            merged.add(localRow);
+          } else if (pendingType == SyncOperationType.delete) {
+            // Pending delete with no local row — stay deleted, don't resurrect.
+          } else {
+            // Pending create/update but the local row was evicted (cache cleared
+            // while the queue survived, or the row was skipped as corrupt). Fall
+            // back to the remote row so the entity still shows instead of
+            // vanishing until the queue drains.
+            merged.add(r);
+          }
+          continue;
+        }
+        merged.add(
+          localRow != null && localRow.updatedAt.isAfter(r.updatedAt) ? localRow : r,
+        );
+      }
+      // Rows created offline that the backend hasn't seen yet.
+      merged.addAll(local.where((e) => !remoteIds.contains(e.id)));
+
+      await _store.putAllJson(_type, {for (final e in merged) e.id: e.toJson()});
+      merged.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return merged;
+    } catch (_) {
+      return local; // offline-ish / remote failed — local is still correct
+    }
+  }
+
+  /// Map of entity id -> queued operation type for this entity type, for rows
+  /// still awaiting sync. If multiple ops are queued for the same id, the last
+  /// one (latest timestamp; [OfflineStore.queue] is timestamp-sorted) wins,
+  /// which reflects the entity's current pending intent (e.g. a create followed
+  /// by a delete reads as a delete).
+  Map<String, SyncOperationType> _pendingOps() {
+    final ops = <String, SyncOperationType>{};
+    for (final op in _store.queue()) {
+      if (op.entityType == _type) ops[op.entityId] = op.type;
+    }
+    return ops;
+  }
+
+  T? get(String id) {
+    final json = _store.getJson(_type, id);
+    return json == null ? null : _config.fromJson(json);
+  }
+
+  /// Create [entity]. Returns true if it reached the backend, false if queued.
+  Future<bool> save(T entity) => _write(entity, SyncOperationType.create);
+
+  /// Update [entity]. Returns true if it reached the backend, false if queued.
+  Future<bool> update(T entity) => _write(entity, SyncOperationType.update);
+
+  Future<bool> _write(T entity, SyncOperationType type) async {
+    await _store.putJson(_type, entity.id, entity.toJson());
+    if (_isOnline()) {
+      try {
+        await _config.upsertRemote(entity.toJson());
+        return true;
+      } catch (_) {
+        // fall through to queue
+      }
+    }
+    await _store.enqueue(SyncOperation.upsert(
+      type: type,
+      entityType: _type,
+      entityId: entity.id,
+      data: entity.toJson(),
+      now: _now(),
+    ));
+    return false;
+  }
+
+  /// Delete by id locally and remotely (queued if the remote delete fails).
+  Future<void> delete(String id) async {
+    await _store.deleteJson(_type, id);
+    if (_isOnline()) {
+      try {
+        await _config.deleteRemote(id);
+        return;
+      } catch (_) {
+        // fall through to queue
+      }
+    }
+    await _store.enqueue(
+      SyncOperation.remove(entityType: _type, entityId: id, now: _now()),
+    );
+  }
+}

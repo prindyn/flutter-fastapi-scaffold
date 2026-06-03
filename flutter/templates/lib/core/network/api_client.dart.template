@@ -1,0 +1,199 @@
+import 'dart:convert';
+
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:http/http.dart' as http;
+
+import 'package:{{DART_PROJECT_NAME}}/core/security/installation_identity_service.dart';
+
+/// Returns the current auth token (e.g. a Supabase/Firebase JWT), or null.
+typedef TokenProvider = Future<String?> Function();
+
+/// Forces a token refresh and returns the new token, or null if it failed.
+typedef TokenRefresher = Future<String?> Function();
+
+/// A typed API error. [code] is the machine-readable code from a
+/// `{"detail": {"message": ..., "code": ...}}` backend response, when present.
+class ApiException implements Exception {
+  ApiException(this.message, {this.statusCode, this.code});
+
+  final String message;
+  final int? statusCode;
+  final String? code;
+
+  @override
+  String toString() => 'ApiException: $message (status: $statusCode, code: $code)';
+}
+
+/// Authenticated JSON HTTP client.
+///
+/// Features:
+///   - injects a bearer token from [tokenProvider],
+///   - on a 401, calls [tokenRefresher] once and retries with the new token,
+///   - normalizes error bodies (`detail` as a string OR `{message, code}` map)
+///     into a typed [ApiException],
+///   - optionally attaches a persistent `X-Installation-Id` header.
+///
+/// Wire it to your auth provider, e.g. Supabase:
+///
+/// ```dart
+/// final api = ApiClient(
+///   tokenProvider: () async =>
+///       Supabase.instance.client.auth.currentSession?.accessToken,
+///   tokenRefresher: () async =>
+///       (await Supabase.instance.client.auth.refreshSession()).session?.accessToken,
+/// );
+/// ```
+class ApiClient {
+  ApiClient({
+    String? baseUrl,
+    http.Client? httpClient,
+    TokenProvider? tokenProvider,
+    TokenRefresher? tokenRefresher,
+    InstallationIdentityService? installationIdentity,
+  })  : _baseUrl = baseUrl ?? (dotenv.env['API_BASE_URL'] ?? 'http://localhost:8000').trim(),
+        _http = httpClient ?? http.Client(),
+        _tokenProvider = tokenProvider,
+        _tokenRefresher = tokenRefresher,
+        _installationIdentity = installationIdentity ?? InstallationIdentityService();
+
+  final String _baseUrl;
+  final http.Client _http;
+  final TokenProvider? _tokenProvider;
+  final TokenRefresher? _tokenRefresher;
+  final InstallationIdentityService _installationIdentity;
+
+  Future<Map<String, dynamic>> get(
+    String endpoint, {
+    Map<String, String>? queryParams,
+    bool includeInstallationId = false,
+  }) {
+    return _request((token) async {
+      var uri = Uri.parse('$_baseUrl$endpoint');
+      if (queryParams != null) uri = uri.replace(queryParameters: queryParams);
+      return _http.get(uri, headers: await _headers(token, includeInstallationId));
+    });
+  }
+
+  Future<Map<String, dynamic>> post(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    bool includeInstallationId = false,
+  }) {
+    return _request((token) async => _http.post(
+          Uri.parse('$_baseUrl$endpoint'),
+          headers: await _headers(token, includeInstallationId),
+          body: body != null ? jsonEncode(body) : null,
+        ));
+  }
+
+  Future<Map<String, dynamic>> put(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    bool includeInstallationId = false,
+  }) {
+    return _request((token) async => _http.put(
+          Uri.parse('$_baseUrl$endpoint'),
+          headers: await _headers(token, includeInstallationId),
+          body: body != null ? jsonEncode(body) : null,
+        ));
+  }
+
+  Future<Map<String, dynamic>> patch(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    bool includeInstallationId = false,
+  }) {
+    return _request((token) async => _http.patch(
+          Uri.parse('$_baseUrl$endpoint'),
+          headers: await _headers(token, includeInstallationId),
+          body: body != null ? jsonEncode(body) : null,
+        ));
+  }
+
+  Future<Map<String, dynamic>> delete(
+    String endpoint, {
+    bool includeInstallationId = false,
+  }) {
+    return _request((token) async => _http.delete(
+          Uri.parse('$_baseUrl$endpoint'),
+          headers: await _headers(token, includeInstallationId),
+        ));
+  }
+
+  /// Run [send] with the current token; on a 401, refresh once and retry.
+  Future<Map<String, dynamic>> _request(
+    Future<http.Response> Function(String? token) send,
+  ) async {
+    try {
+      return _handleResponse(await send(null));
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 && _tokenRefresher != null) {
+        String? newToken;
+        try {
+          newToken = await _tokenRefresher();
+        } catch (_) {
+          // Refresh failed — fall through and rethrow the original 401.
+        }
+        if (newToken != null && newToken.isNotEmpty) {
+          return _handleResponse(await send(newToken));
+        }
+      }
+      rethrow;
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException('Network error: $e');
+    }
+  }
+
+  Future<Map<String, String>> _headers(
+    String? explicitToken,
+    bool includeInstallationId,
+  ) async {
+    final headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    final token = explicitToken ?? await _tokenProvider?.call();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    if (includeInstallationId) {
+      headers['X-Installation-Id'] =
+          await _installationIdentity.getInstallationId();
+    }
+    return headers;
+  }
+
+  Map<String, dynamic> _handleResponse(http.Response response) {
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isEmpty) return {'success': true};
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+
+    String message;
+    String? code;
+    try {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final detail = body['detail'];
+      // Tolerate non-string `code` (e.g. a numeric error code) rather than
+      // throwing and falling back to a generic message.
+      code = body['code'] is String ? body['code'] as String : null;
+      if (detail is String) {
+        message = detail;
+      } else if (detail is Map<String, dynamic>) {
+        final detailCode = detail['code'] is String ? detail['code'] as String : null;
+        message = detail['message'] as String? ??
+            detailCode ??
+            body['message'] as String? ??
+            'Request failed';
+        code ??= detailCode;
+      } else {
+        message = body['message'] as String? ?? 'Request failed';
+      }
+    } catch (_) {
+      message = 'Request failed with status ${response.statusCode}';
+    }
+
+    throw ApiException(message, statusCode: response.statusCode, code: code);
+  }
+}

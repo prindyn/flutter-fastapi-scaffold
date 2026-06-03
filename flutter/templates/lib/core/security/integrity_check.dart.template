@@ -1,0 +1,41 @@
+import 'package:flutter_jailbreak_detection/flutter_jailbreak_detection.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
+
+/// Run device-integrity probes once at launch and forward the result to Sentry
+/// as a breadcrumb. Deliberately does NOT block the app — rooted/jailbroken
+/// devices aren't necessarily attackers, and false positives generate support
+/// noise. The signal is triage context for account-takeover / payment-fraud
+/// investigations. No-ops on platforms where the plugin is unsupported.
+class IntegrityCheck {
+  IntegrityCheck._();
+
+  static Future<void> reportToSentry() async {
+    bool jailbroken = false;
+    bool developerMode = false;
+
+    try {
+      jailbroken = await FlutterJailbreakDetection.jailbroken;
+    } catch (_) {
+      // Unsupported platform (web/desktop) — ignore.
+    }
+    try {
+      developerMode = await FlutterJailbreakDetection.developerMode;
+    } catch (_) {
+      // Same.
+    }
+
+    if (!jailbroken && !developerMode) return;
+
+    await Sentry.addBreadcrumb(
+      Breadcrumb(
+        category: 'security',
+        message: 'device_integrity_check',
+        level: SentryLevel.warning,
+        data: {
+          'jailbroken_or_rooted': jailbroken,
+          'developer_mode': developerMode,
+        },
+      ),
+    );
+  }
+}

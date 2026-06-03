@@ -1,0 +1,148 @@
+import 'dart:convert';
+
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
+
+import 'package:{{DART_PROJECT_NAME}}/core/security/secure_storage_service.dart';
+import 'syncable_entity.dart';
+
+/// Local persistence for the offline layer: one encrypted Hive box per entity
+/// type (storing JSON strings), an encrypted sync-operation queue, and an
+/// unencrypted preferences box.
+///
+/// Encryption uses an AES key generated once and kept in secure storage. If the
+/// key can't be read/written, boxes open unencrypted rather than crashing.
+///
+/// Stores raw JSON (no Hive TypeAdapters / `hive_generator`), so it does not
+/// conflict with the forui design library.
+class OfflineStore {
+  OfflineStore({SecureStorageService? secureStorage})
+      : _secureStorage = secureStorage ?? SecureStorageService();
+
+  static const _queueBox = 'sync_queue';
+  static const _prefsBox = 'preferences';
+  static const _encryptionKeyName = 'offline_encryption_key';
+
+  final SecureStorageService _secureStorage;
+  bool _initialized = false;
+  List<String> _entityTypes = const [];
+
+  String _entityBox(String type) => 'entity_$type';
+
+  Future<void> init(List<String> entityTypes) async {
+    if (_initialized) return;
+    _entityTypes = List.unmodifiable(entityTypes);
+    await Hive.initFlutter();
+    final cipher = await _cipher();
+    for (final type in entityTypes) {
+      await Hive.openBox<String>(_entityBox(type), encryptionCipher: cipher);
+    }
+    await Hive.openBox<Map>(_queueBox, encryptionCipher: cipher);
+    await Hive.openBox<dynamic>(_prefsBox);
+    _initialized = true;
+  }
+
+  /// Resolves the AES cipher for the encrypted boxes, or `null` to fall back to
+  /// unencrypted storage when the key can't be read or written.
+  ///
+  /// Recovery story: if a box was previously written *encrypted* and the key
+  /// later becomes unreadable (e.g. secure-storage corruption, OS keychain
+  /// reset, or a restore to a new device), opening that box unencrypted will
+  /// fail to decrypt the existing rows — the cached data is effectively lost and
+  /// the box may need to be cleared and re-synced from the backend. We trade
+  /// that rare case for the app always starting, and report the downgrade to
+  /// Sentry so it's visible rather than silent.
+  Future<HiveAesCipher?> _cipher() async {
+    try {
+      var encoded = await _secureStorage.read(_encryptionKeyName);
+      if (encoded == null || encoded.isEmpty) {
+        encoded = base64Encode(Hive.generateSecureKey());
+        await _secureStorage.write(_encryptionKeyName, encoded);
+      }
+      return HiveAesCipher(base64Decode(encoded));
+    } catch (e, stack) {
+      // Fall back to unencrypted boxes rather than failing to start, but record
+      // the security downgrade so it isn't silent. Non-fatal: the app keeps
+      // working with unencrypted local storage.
+      await Sentry.captureException(
+        e,
+        stackTrace: stack,
+        withScope: (scope) {
+          scope.level = SentryLevel.warning;
+          scope.setTag('offline_store', 'encryption_unavailable');
+        },
+      );
+      return null;
+    }
+  }
+
+  // --- entities -----------------------------------------------------------
+  Future<void> putJson(String type, String id, Map<String, dynamic> json) =>
+      Hive.box<String>(_entityBox(type)).put(id, jsonEncode(json));
+
+  Future<void> putAllJson(String type, Map<String, Map<String, dynamic>> items) =>
+      Hive.box<String>(_entityBox(type))
+          .putAll(items.map((id, json) => MapEntry(id, jsonEncode(json))));
+
+  Map<String, dynamic>? getJson(String type, String id) {
+    final raw = Hive.box<String>(_entityBox(type)).get(id);
+    return raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  List<Map<String, dynamic>> allJson(String type) {
+    final out = <Map<String, dynamic>>[];
+    for (final raw in Hive.box<String>(_entityBox(type)).values) {
+      try {
+        out.add(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {
+        // Skip corrupt rows rather than failing the whole read.
+      }
+    }
+    return out;
+  }
+
+  Future<void> deleteJson(String type, String id) =>
+      Hive.box<String>(_entityBox(type)).delete(id);
+
+  Future<void> clearType(String type) => Hive.box<String>(_entityBox(type)).clear();
+
+  // --- sync queue ---------------------------------------------------------
+  Future<void> enqueue(SyncOperation op) =>
+      Hive.box<Map>(_queueBox).put(op.id, op.toMap());
+
+  List<SyncOperation> queue() {
+    final ops = <SyncOperation>[];
+    for (final entry in Hive.box<Map>(_queueBox).toMap().entries) {
+      try {
+        ops.add(SyncOperation.fromMap(
+          entry.key as String,
+          Map<String, dynamic>.from(entry.value),
+        ));
+      } catch (_) {
+        // Skip unparseable queue entries.
+      }
+    }
+    ops.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    return ops;
+  }
+
+  Future<void> dequeue(String opId) => Hive.box<Map>(_queueBox).delete(opId);
+
+  Future<void> clearQueue() => Hive.box<Map>(_queueBox).clear();
+
+  // --- preferences --------------------------------------------------------
+  Future<void> setPreference(String key, dynamic value) =>
+      Hive.box<dynamic>(_prefsBox).put(key, value);
+
+  T? getPreference<T>(String key, {T? defaultValue}) =>
+      Hive.box<dynamic>(_prefsBox).get(key, defaultValue: defaultValue) as T?;
+
+  /// Wipe all cached entities, the sync queue, and preferences (e.g. on sign-out).
+  Future<void> clearAll() async {
+    for (final type in _entityTypes) {
+      await clearType(type);
+    }
+    await clearQueue();
+    await Hive.box<dynamic>(_prefsBox).clear();
+  }
+}

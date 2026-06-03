@@ -1,0 +1,25 @@
+import 'package:purchases_flutter/purchases_flutter.dart';
+
+import 'purchases_config.dart';
+
+/// Configure the RevenueCat SDK once at app startup.
+///
+/// Call this from `main()` after `dotenv.load(...)` and before `runApp(...)`:
+///
+/// ```dart
+/// await dotenv.load(fileName: '.env');
+/// await configurePurchases();
+/// runApp(const App());
+/// ```
+///
+/// No-ops when the feature is disabled or no API key is set, so it is always
+/// safe to call. The user identity is bound later via [PurchasesController]
+/// once the authenticated user is known.
+Future<void> configurePurchases() async {
+  if (!PurchasesConfig.isConfigured) return;
+  if (await Purchases.isConfigured) return;
+
+  // Set log level to debug while integrating; remove or lower for production.
+  await Purchases.setLogLevel(LogLevel.warn);
+  await Purchases.configure(PurchasesConfiguration(PurchasesConfig.apiKey));
+}

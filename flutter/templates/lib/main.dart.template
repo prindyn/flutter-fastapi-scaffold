@@ -1,12 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:{{DART_PROJECT_NAME}}/app.dart';
+import 'package:{{DART_PROJECT_NAME}}/core/observability/observability.dart';
+import 'package:{{DART_PROJECT_NAME}}/features/purchases/purchases_bootstrap.dart'; // IAP_WIRING
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Load environment variables
-  await dotenv.load(fileName: '.env');
+  // Run startup + the app inside Sentry's error zone for full crash coverage.
+  // No-op unless built with --dart-define=SENTRY_DSN=...
+  await configureObservability(() async {
+    // Load environment variables
+    await dotenv.load(fileName: '.env');
 
-  runApp(const App());
+    await configurePurchases(); // IAP_WIRING — no-op unless IAP_ENABLED with a key
+
+    runApp(const App());
+  });
 }

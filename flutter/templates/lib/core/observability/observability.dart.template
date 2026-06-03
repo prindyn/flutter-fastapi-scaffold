@@ -1,0 +1,68 @@
+import 'package:flutter/foundation.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
+
+/// Configure Sentry and run the app inside Sentry's error zone.
+///
+/// Pass everything after `WidgetsFlutterBinding.ensureInitialized()` up to and
+/// including `runApp()` as [appRunner]. Sentry then captures:
+///   - uncaught async Dart errors (runZonedGuarded),
+///   - widget build / rendering errors (FlutterError.onError),
+///   - platform-channel errors (PlatformDispatcher.onError).
+///
+/// When `SENTRY_DSN` is not provided (local dev), [appRunner] runs directly
+/// with zero Sentry overhead. The DSN comes from a compile-time define so it is
+/// known before Sentry initializes:
+///
+///   flutter run --dart-define=SENTRY_DSN=https://... --dart-define=ENV=production
+Future<void> configureObservability(Future<void> Function() appRunner) async {
+  const dsn = String.fromEnvironment('SENTRY_DSN');
+
+  if (dsn.isEmpty) {
+    await appRunner();
+    return;
+  }
+
+  await SentryFlutter.init(
+    (options) => options
+      ..dsn = dsn
+      ..environment =
+          const String.fromEnvironment('ENV', defaultValue: 'development')
+      ..debug = kDebugMode
+      // 10% trace sampling in prod; full in debug.
+      ..tracesSampleRate = kDebugMode ? 1.0 : 0.1
+      // Release health: crash-free session tracking.
+      ..autoSessionTrackingInterval = const Duration(minutes: 30)
+      // Drop events representing user-side outcomes (not engineering bugs) so
+      // they don't dilute the signal. Customize for your own error types.
+      ..beforeSend = (event, hint) =>
+          shouldDropEvent(event.throwable?.toString() ?? '') ? null : event,
+    appRunner: appRunner,
+  );
+}
+
+/// Returns true when [throwableString] (an error's `toString()`) is a user-side
+/// outcome that should be dropped before reaching Sentry. Pure, so it is unit
+/// testable without initializing Sentry.
+///
+/// Tune this to your stack. The defaults drop common auth/validation outcomes:
+///   - 401/403/422 API responses (auth / forbidden / validation),
+///   - expired or invalid auth links.
+@visibleForTesting
+bool shouldDropEvent(String throwableString) {
+  if (throwableString.isEmpty) return false;
+
+  if (throwableString.contains('otp_expired') ||
+      throwableString.contains('Email link is invalid')) {
+    return true;
+  }
+
+  // Matches the ApiException.toString() format from features/api (if used).
+  if (throwableString.contains('ApiException') &&
+      (throwableString.contains('status: 401') ||
+          throwableString.contains('status: 403') ||
+          throwableString.contains('status: 422'))) {
+    return true;
+  }
+
+  return false;
+}
