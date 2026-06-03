@@ -112,7 +112,7 @@ coverage/
 
 # Claude Code
 .ralph/
-.claude/skills/
+.claude/
 
 # MCP (local state only)
 .mcp/.active
