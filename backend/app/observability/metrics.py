@@ -5,7 +5,6 @@ Exports metrics to Grafana Cloud Mimir via OTLP/HTTP.
 """
 
 import os
-from typing import Optional
 
 # Module-level meter (initialized lazily)
 _meter = None
