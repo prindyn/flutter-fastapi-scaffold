@@ -1,0 +1,34 @@
+# Verification gates — run with `python3 scripts/gates.py run`.
+# Each [[gates]] entry is a shell command run in `cwd` (relative to repo root).
+# `run` stops at the first failure. Add/remove gates to match your stack.
+# Set `enabled = false` to skip one without deleting it.
+
+[[gates]]
+name = "backend-ruff"
+cwd = "backend"
+cmd = "ruff check ."
+timeout_seconds = 120
+
+[[gates]]
+name = "backend-ruff-format"
+cwd = "backend"
+cmd = "ruff format --check ."
+timeout_seconds = 120
+
+[[gates]]
+name = "backend-pytest"
+cwd = "backend"
+cmd = "pytest tests/ -x -q"
+timeout_seconds = 600
+
+[[gates]]
+name = "flutter-analyze"
+cwd = "flutter"
+cmd = "flutter analyze --no-fatal-infos"
+timeout_seconds = 300
+
+[[gates]]
+name = "flutter-test"
+cwd = "flutter"
+cmd = "flutter test"
+timeout_seconds = 600

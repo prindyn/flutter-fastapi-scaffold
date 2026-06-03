@@ -276,10 +276,13 @@ features:
   live_activities:
     enabled: false
 
-  # In-app purchases
+  # In-app purchases (server-authoritative entitlements via RevenueCat)
+  # Setup + security notes: docs/integrations/revenuecat.md
   in_app_purchases:
     enabled: false
     provider: "revenuecat"                # revenuecat | native | none
+    entitlement_id: "pro"                 # entitlement that unlocks premium
+    store: "memory"                       # memory (dev) | sqlalchemy (production)
 
   # Analytics
   analytics:
@@ -295,10 +298,16 @@ features:
     enabled: false
     provider: "none"                      # launchdarkly | posthog | none
 
-  # Offline support
+  # Offline support (local-first cache + sync queue; Flutter core/offline slice)
+  # Off by default — adds hive/connectivity_plus; best for mobile apps.
   offline:
-    enabled: true
+    enabled: false
     local_storage: "hive"                 # hive | sqflite | isar
+
+  # Mobile hardening (screenshot protection + root/jailbreak detection)
+  # Off by default — native mobile only; adds screen_protector + jailbreak deps.
+  mobile_hardening:
+    enabled: false
 
 # =============================================================================
 # DESIGN SYSTEM (defaults - can be customized during setup)

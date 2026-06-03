@@ -1,5 +1,14 @@
 #!/bin/bash
-set -e
+set -euo pipefail
+
+# Portable in-place sed: GNU sed needs `-i`, BSD/macOS sed needs `-i ''`.
+# Detect the flavor once and expose it as an array so call sites can do:
+#   "${SED_INPLACE[@]}" -e '...' file
+if sed --version >/dev/null 2>&1; then
+    SED_INPLACE=(sed -i)
+else
+    SED_INPLACE=(sed -i '')
+fi
 
 # Colors for output
 RED='\033[0;31m'
@@ -55,22 +64,87 @@ check_requirements() {
     echo -e "${GREEN}All requirements met!${NC}"
 }
 
-# Parse YAML config (simple parser)
-parse_yaml() {
-    local file=$1
-    local prefix=$2
-    local s='[[:space:]]*'
-    local w='[a-zA-Z0-9_]*'
-
-    sed -ne "s|^\($s\)\($w\)$s:$s\"\(.*\)\"$s\$|\1\2=\"\3\"|p" \
-        -e "s|^\($s\)\($w\)$s:$s\(.*\)$s\$|\1\2=\"\3\"|p" "$file" |
-    sed -e 's/[[:space:]]*#.*//' \
-        -e 's/^[[:space:]]*//' \
-        -e '/^$/d' \
-        -e "s/^/${prefix}/"
+# Load configuration
+# Read a features.<name>.enabled boolean from scaffold.config.yaml.
+# Prints "true" / "false" / "" (when the flag is absent).
+feature_enabled() {
+    awk -v feat="$1" '
+        /^  [a-z_]+:[[:space:]]*$/ { cur = $1; sub(/:$/, "", cur); in_feat = (cur == feat) }
+        in_feat && /^    enabled:/ { v = $2; gsub(/[^a-z]/, "", v); print v; exit }
+    ' scaffold.config.yaml
 }
 
-# Load configuration
+# Read a scalar value (`key: value`) that lives inside a given top-level yaml
+# block (e.g. `design_system:`). Scoping the lookup to the block avoids the
+# foot-gun of grepping a generic key like `primary:`/`enabled:` across the
+# whole file and matching the wrong section.
+#
+#   yaml_block_value design_system primary   ->  #6750A4
+#
+# Matches the key at any indentation deeper than the block header, so nested
+# keys (e.g. design_system.colors.primary) are reachable. Strips surrounding
+# quotes and trailing comments. Prints the first match within the block.
+yaml_block_value() {
+    awk -v block="$1" -v key="$2" '
+        # Top-level block header (no indentation): start/stop scoping.
+        /^[a-zA-Z0-9_]+:[[:space:]]*$/ {
+            cur = $1; sub(/:$/, "", cur); in_block = (cur == block); next
+        }
+        in_block {
+            if (match($0, "^[[:space:]]+" key ":[[:space:]]*")) {
+                val = substr($0, RLENGTH + 1)
+                if (val ~ /^"/) {
+                    # Quoted value: take the content between the first quotes
+                    # (a trailing # inside is data, not a comment).
+                    sub(/^"/, "", val); sub(/".*$/, "", val)
+                } else {
+                    # Unquoted: strip a trailing comment, then surrounding space.
+                    sub(/[[:space:]]+#.*$/, "", val)
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+                }
+                print val; exit
+            }
+        }
+    ' scaffold.config.yaml
+}
+
+# Include or remove optional Flutter feature slices based on scaffold.config.yaml.
+# Disabled features: remove the slice + leave its deps commented in pubspec.
+# Enabled features: keep the slice + uncomment its deps. Runs after templates
+# are processed and before `flutter pub get`.
+gate_features() {
+    [ -d flutter ] || return 0
+    echo -e "${YELLOW}Applying feature flags...${NC}"
+
+    # In-app purchases (RevenueCat)
+    if [[ "$FEATURE_IAP" == "true" ]]; then
+        echo "   + in_app_purchases (RevenueCat)"
+        "${SED_INPLACE[@]}" 's/# purchases_flutter:/purchases_flutter:/; s/# purchases_ui_flutter:/purchases_ui_flutter:/' flutter/pubspec.yaml
+    else
+        rm -rf flutter/lib/features/purchases 2>/dev/null || true
+        if [ -f flutter/lib/main.dart ]; then
+            "${SED_INPLACE[@]}" '/IAP_WIRING/d' flutter/lib/main.dart
+        fi
+    fi
+
+    # Offline data layer (Hive + connectivity_plus)
+    if [[ "$FEATURE_OFFLINE" == "true" ]]; then
+        echo "   + offline (hive + connectivity_plus)"
+        "${SED_INPLACE[@]}" 's/# hive:/hive:/; s/# hive_flutter:/hive_flutter:/; s/# connectivity_plus:/connectivity_plus:/' flutter/pubspec.yaml
+    else
+        rm -rf flutter/lib/core/offline 2>/dev/null || true
+    fi
+
+    # Mobile hardening (screenshot protection + root/jailbreak detection)
+    if [[ "$FEATURE_HARDENING" == "true" ]]; then
+        echo "   + mobile_hardening (screen_protector + jailbreak detection)"
+        "${SED_INPLACE[@]}" 's/# screen_protector:/screen_protector:/; s/# flutter_jailbreak_detection:/flutter_jailbreak_detection:/' flutter/pubspec.yaml
+    else
+        rm -f flutter/lib/core/security/secure_screen.dart 2>/dev/null || true
+        rm -f flutter/lib/core/security/integrity_check.dart 2>/dev/null || true
+    fi
+}
+
 load_config() {
     if [ ! -f "scaffold.config.yaml" ]; then
         echo -e "${RED}Error: scaffold.config.yaml not found!${NC}"
@@ -91,21 +165,25 @@ load_config() {
     # Dart-safe project name (hyphens -> underscores, lowercase)
     DART_PROJECT_NAME=$(echo "$PROJECT_NAME" | tr '-' '_' | tr '[:upper:]' '[:lower:]')
 
-    # Load design system defaults
-    DS_PRIMARY=$(grep "primary:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_SECONDARY=$(grep "secondary:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_TERTIARY=$(grep "tertiary:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_ERROR=$(grep "error:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_NEUTRAL=$(grep "neutral:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_STYLE=$(grep "style:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_HEADING_FONT=$(grep "heading:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_BODY_FONT=$(grep "body:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_MONO_FONT=$(grep "mono:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_CORNERS=$(grep "corners:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_DENSITY=$(grep "density:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_ELEVATION=$(grep "elevation:" scaffold.config.yaml | head -1 | sed 's/.*: *"\([^"]*\)".*/\1/')
-    DS_DARK_ENABLED=$(grep "enabled:" scaffold.config.yaml | tail -1 | sed 's/.*: *//')
-    DS_DARK_DEFAULT=$(grep "as_default:" scaffold.config.yaml | head -1 | sed 's/.*: *//')
+    # Optional feature flags (off by default for a general-purpose scaffold)
+    FEATURE_IAP=$(feature_enabled "in_app_purchases")
+    FEATURE_OFFLINE=$(feature_enabled "offline")
+    FEATURE_HARDENING=$(feature_enabled "mobile_hardening")
+
+    # Load design system defaults (scoped to the design_system: block so a
+    # generic key like `primary:`/`style:` can't match another section).
+    DS_PRIMARY=$(yaml_block_value design_system primary)
+    DS_SECONDARY=$(yaml_block_value design_system secondary)
+    DS_TERTIARY=$(yaml_block_value design_system tertiary)
+    DS_ERROR=$(yaml_block_value design_system error)
+    DS_NEUTRAL=$(yaml_block_value design_system neutral)
+    DS_STYLE=$(yaml_block_value design_system style)
+    DS_HEADING_FONT=$(yaml_block_value design_system heading)
+    DS_BODY_FONT=$(yaml_block_value design_system body)
+    DS_MONO_FONT=$(yaml_block_value design_system mono)
+    DS_CORNERS=$(yaml_block_value design_system corners)
+    DS_DENSITY=$(yaml_block_value design_system density)
+    DS_ELEVATION=$(yaml_block_value design_system elevation)
 
     # Compute default derived values from yaml
     DS_PRIMARY_HEX=$(echo "$DS_PRIMARY" | tr -d '#')
@@ -145,6 +223,7 @@ load_config() {
     echo "  Dart name: $DART_PROJECT_NAME"
     echo "  Display: $DISPLAY_NAME"
     echo "  Bundle:  $BUNDLE_ID"
+    echo "  Features: in_app_purchases=${FEATURE_IAP:-false} offline=${FEATURE_OFFLINE:-false} mobile_hardening=${FEATURE_HARDENING:-false}"
 }
 
 # Configure design system interactively
@@ -436,7 +515,7 @@ replace_placeholders() {
     local file=$1
 
     if [ -f "$file" ]; then
-        sed -i '' \
+        "${SED_INPLACE[@]}" \
             -e "s/{{PROJECT_NAME}}/${PROJECT_NAME}/g" \
             -e "s/{{DART_PROJECT_NAME}}/${DART_PROJECT_NAME}/g" \
             -e "s/{{DISPLAY_NAME}}/${DISPLAY_NAME}/g" \
@@ -467,7 +546,7 @@ replace_placeholders() {
             -e "s/{{DS_COMPONENT_LIB}}/${DS_COMPONENT_LIB}/g" \
             -e "s/{{DS_FORUI_THEME}}/${DS_FORUI_THEME}/g" \
             -e "s|{{DS_SHADCN_EXPORT}}|${DS_SHADCN_EXPORT}|g" \
-            "$file" 2>/dev/null || true
+            "$file"
     fi
 }
 
@@ -547,8 +626,34 @@ process_templates() {
         replace_placeholders "$file"
     done
 
-    # Remove flutter/pubspec.yaml from .gitignore (now it should be tracked)
-    sed -i '' '/^flutter\/pubspec\.yaml$/d' .gitignore
+    # Remove flutter/pubspec.yaml and pubspec.lock from .gitignore: this is an
+    # application (not a package), so both the manifest and the lockfile should
+    # be committed for reproducible builds.
+    if [ -f .gitignore ]; then
+        "${SED_INPLACE[@]}" \
+            -e '/^flutter\/pubspec\.yaml$/d' \
+            -e '/^flutter\/pubspec\.lock$/d' \
+            .gitignore
+    fi
+
+    # Fail loudly if any template token survived processing — a silent literal
+    # {{TOKEN}} shipping into a generated project is a correctness bug.
+    local residual
+    residual=$(grep -rlE '\{\{[A-Z0-9_]+\}\}' . \
+        --exclude-dir=.git \
+        --exclude-dir=node_modules \
+        --exclude-dir=.venv \
+        --exclude-dir=venv \
+        --exclude-dir=templates \
+        --exclude='*.template' \
+        --exclude='setup.sh' \
+        2>/dev/null || true)
+    if [ -n "$residual" ]; then
+        echo -e "${RED}Error: unresolved template placeholders remain in:${NC}" >&2
+        echo "$residual" | sed 's/^/  - /' >&2
+        echo -e "${RED}Aborting — generated project would contain literal {{TOKENS}}.${NC}" >&2
+        exit 1
+    fi
 
     echo -e "${GREEN}Templates processed!${NC}"
 }
@@ -633,14 +738,8 @@ setup_flutter() {
             ;;
     esac
 
-    # Enable hive if not using forui (forui has analyzer conflict with hive_generator)
-    if [[ "$DS_COMPONENT_LIB" != "forui" ]]; then
-        echo -e "${YELLOW}Enabling Hive local storage...${NC}"
-        # Uncomment hive dependencies in pubspec.yaml
-        sed -i '' 's/# hive:/hive:/g' pubspec.yaml
-        sed -i '' 's/# hive_flutter:/hive_flutter:/g' pubspec.yaml
-        sed -i '' 's/# hive_generator:/hive_generator:/g' pubspec.yaml
-    fi
+    # Hive local storage is enabled by the `offline` feature flag (see
+    # gate_features); it stores JSON only, so no hive_generator / forui conflict.
 
     # Add animation library if selected (works with any component library)
     if [[ "${DS_ADD_ANIMATE:-false}" == "true" ]]; then
@@ -989,6 +1088,9 @@ main() {
             rm -f flutter/lib/core/theme/forui_theme.dart 2>/dev/null || true
             ;;
     esac
+
+    # Include/remove optional feature slices per scaffold.config.yaml
+    gate_features
 
     case $choice in
         1)
