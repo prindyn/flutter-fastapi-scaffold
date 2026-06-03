@@ -237,3 +237,94 @@ def test_get_auth_provider_is_cached(monkeypatch):
     p2 = base.get_auth_provider()
     assert p1 is p2  # same instance reused across calls
     base._reset_auth_provider()
+
+
+# --------------------------------------------------------------------------- #
+# registry: the single source of truth for the provider list
+# --------------------------------------------------------------------------- #
+
+
+def test_registry_lists_the_known_providers():
+    from app.services.auth.registry import provider_names
+
+    assert set(provider_names()) == {
+        "supabase",
+        "firebase",
+        "auth0",
+        "clerk",
+        "cognito",
+    }
+
+
+def test_registry_entries_declare_required_env_vars():
+    from app.services.auth.registry import PROVIDERS
+
+    # Every entry lists at least one required env var (the coherence gate / #4
+    # relies on this), and they match each adapter's fail-to-construct vars.
+    assert PROVIDERS["supabase"].requires == ("SUPABASE_JWT_SECRET",)
+    assert PROVIDERS["cognito"].requires == (
+        "COGNITO_USER_POOL_ID",
+        "COGNITO_CLIENT_ID",
+    )
+    assert all(entry.requires for entry in PROVIDERS.values())
+
+
+@pytest.mark.parametrize(
+    "name,expected_class",
+    [
+        ("supabase", "SupabaseAuthProvider"),
+        ("firebase", "FirebaseAuthProvider"),
+        ("auth0", "Auth0Provider"),
+        ("clerk", "ClerkAuthProvider"),
+        ("cognito", "CognitoAuthProvider"),
+    ],
+)
+def test_registry_load_returns_the_adapter_class(name, expected_class):
+    # load() lazily imports and returns the class — exercised without
+    # constructing, so providers needing real SDKs/creds (Firebase) are covered.
+    from app.services.auth.base import AuthProvider
+    from app.services.auth.registry import PROVIDERS
+
+    cls = PROVIDERS[name].load()
+    assert cls.__name__ == expected_class
+    assert issubclass(cls, AuthProvider)
+
+
+def test_build_auth_provider_unknown_raises():
+    from app.services.auth.base import _build_auth_provider
+
+    with pytest.raises(ValueError):
+        _build_auth_provider("okta")
+
+
+@pytest.mark.parametrize("disabled", ["none", ""])
+def test_build_auth_provider_none_is_sentinel(disabled):
+    from app.services.auth.base import _build_auth_provider
+
+    assert _build_auth_provider(disabled) is None
+
+
+# --------------------------------------------------------------------------- #
+# settings: auth_provider validated against the registry, not a Literal
+# --------------------------------------------------------------------------- #
+
+
+def test_settings_accepts_registered_provider():
+    from app.config.settings import Settings
+
+    assert Settings(auth_provider="cognito").auth_provider == "cognito"
+
+
+def test_settings_lowercases_provider():
+    from app.config.settings import Settings
+
+    assert Settings(auth_provider="SUPABASE").auth_provider == "supabase"
+
+
+def test_settings_rejects_unknown_provider():
+    from pydantic import ValidationError
+
+    from app.config.settings import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(auth_provider="okta")

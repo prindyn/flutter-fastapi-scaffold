@@ -33,7 +33,20 @@ class Settings(BaseSettings):
     # ==========================================================================
     # Authentication
     # ==========================================================================
-    auth_provider: Literal["supabase", "firebase", "auth0", "clerk", "cognito", "none"] = "none"
+    # Validated against the auth provider registry (the single source of truth)
+    # rather than a hand-maintained Literal, so adding a provider is one edit.
+    auth_provider: str = "none"
+
+    @field_validator("auth_provider", mode="before")
+    @classmethod
+    def _validate_auth_provider(cls, v) -> str:
+        from app.services.auth.registry import provider_names
+
+        name = (v or "none").lower()
+        allowed = set(provider_names()) | {"none"}
+        if name not in allowed:
+            raise ValueError(f"AUTH_PROVIDER must be one of {sorted(allowed)}; got {v!r}")
+        return name
 
     # Supabase
     supabase_url: str | None = None

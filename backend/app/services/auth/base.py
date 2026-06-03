@@ -5,7 +5,6 @@ Base authentication provider abstraction.
 import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Optional
 
 
 @dataclass
@@ -13,9 +12,9 @@ class AuthUser:
     """Authenticated user information."""
 
     id: str
-    email: Optional[str] = None
-    name: Optional[str] = None
-    picture: Optional[str] = None
+    email: str | None = None
+    name: str | None = None
+    picture: str | None = None
     email_verified: bool = False
     provider: str = "unknown"
     # Sensitive: the full set of verified token claims. For server-side use
@@ -38,7 +37,7 @@ class AuthProvider(ABC):
         pass
 
     @abstractmethod
-    async def get_user(self, user_id: str) -> Optional[AuthUser]:
+    async def get_user(self, user_id: str) -> AuthUser | None:
         """Get user by ID from the auth provider."""
         pass
 
@@ -56,43 +55,27 @@ class AuthenticationError(Exception):
 # (and its in-process JWKS cache); rebuilding it per request would defeat that
 # cache and add a JWKS round-trip to every authenticated call. We cache by the
 # resolved AUTH_PROVIDER value so a changed env (mainly in tests) rebuilds.
-_provider_cache: tuple[str, Optional[AuthProvider]] | None = None
+_provider_cache: tuple[str, AuthProvider | None] | None = None
 
 
-def _build_auth_provider(provider_name: str) -> Optional[AuthProvider]:
+def _build_auth_provider(provider_name: str) -> AuthProvider | None:
+    # `none`/empty is a sentinel for disabled auth — not a registry entry.
     if provider_name == "none" or not provider_name:
         return None
 
-    if provider_name == "supabase":
-        from app.services.auth.supabase import SupabaseAuthProvider
+    # The registry is the single source of truth for the provider list. Its
+    # entries lazily import the adapter, so only the selected provider's SDK is
+    # loaded.
+    from app.services.auth.registry import PROVIDERS
 
-        return SupabaseAuthProvider()
-
-    elif provider_name == "firebase":
-        from app.services.auth.firebase import FirebaseAuthProvider
-
-        return FirebaseAuthProvider()
-
-    elif provider_name == "auth0":
-        from app.services.auth.auth0 import Auth0Provider
-
-        return Auth0Provider()
-
-    elif provider_name == "clerk":
-        from app.services.auth.clerk import ClerkAuthProvider
-
-        return ClerkAuthProvider()
-
-    elif provider_name == "cognito":
-        from app.services.auth.cognito import CognitoAuthProvider
-
-        return CognitoAuthProvider()
-
-    else:
+    entry = PROVIDERS.get(provider_name)
+    if entry is None:
         raise ValueError(f"Unknown auth provider: {provider_name}")
 
+    return entry.load()()
 
-def get_auth_provider() -> Optional[AuthProvider]:
+
+def get_auth_provider() -> AuthProvider | None:
     """
     Get the configured authentication provider (cached as a singleton).
 

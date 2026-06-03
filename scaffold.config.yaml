@@ -98,7 +98,7 @@ apple:
 # =============================================================================
 
 auth:
-  provider: "supabase"                    # supabase | firebase | auth0 | clerk | cognito | custom | none
+  provider: "supabase"                    # supabase | firebase | auth0 | clerk | cognito | none
 
   # Supabase Auth
   supabase:

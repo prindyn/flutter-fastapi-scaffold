@@ -162,6 +162,29 @@ load_config() {
     DEEP_LINK_SCHEME=$(grep "^  deep_link_scheme:" scaffold.config.yaml | sed 's/.*: *"\([^"]*\)".*/\1/')
     TEAM_ID=$(grep "^  team_id:" scaffold.config.yaml | sed 's/.*: *"\([^"]*\)".*/\1/')
 
+    # Auth provider — validated against the backend's auth provider registry,
+    # the single source of truth for the provider list. A typo fails the
+    # scaffold here rather than silently producing a backend that rejects it.
+    AUTH_PROVIDER=$(yaml_block_value auth provider)
+    if command -v python3 >/dev/null 2>&1; then
+        if ! PYTHONPATH=backend python3 - "$AUTH_PROVIDER" <<'PY'
+import sys
+try:
+    from app.services.auth.registry import provider_names
+except Exception:
+    sys.exit(0)  # registry unavailable here; skip (backend validates at boot)
+name = (sys.argv[1] or "none").lower()
+allowed = sorted(set(provider_names()) | {"none"})
+if name not in allowed:
+    sys.stderr.write(f"auth.provider {sys.argv[1]!r} is unknown; valid: {allowed}\n")
+    sys.exit(1)
+PY
+        then
+            echo -e "${RED}Error: invalid auth.provider in scaffold.config.yaml${NC}" >&2
+            exit 1
+        fi
+    fi
+
     # Dart-safe project name (hyphens -> underscores, lowercase)
     DART_PROJECT_NAME=$(echo "$PROJECT_NAME" | tr '-' '_' | tr '[:upper:]' '[:lower:]')
 
