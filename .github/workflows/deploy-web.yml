@@ -145,7 +145,7 @@ jobs:
         run: cp flutter/hosting/netlify.toml netlify.toml
 
       - name: Deploy to Netlify
-        uses: nwtgck/actions-netlify@v3
+        uses: nwtgck/actions-netlify@v4
         with:
           publish-dir: './flutter/build/web'
           production-deploy: true
